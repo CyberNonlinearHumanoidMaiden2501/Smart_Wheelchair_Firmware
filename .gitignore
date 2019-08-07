@@ -1,0 +1,10 @@
+
+*.d
+*.o
+*.su
+*.mk
+Debug/makefile
+Debug/objects.list
+Debug/Wheelchair_uC.elf
+Debug/Wheelchair_uC.list
+Debug/Wheelchair_uC.map
