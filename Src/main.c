@@ -24,17 +24,75 @@
 
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
-
+#include <string.h>
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include "encoder_driver.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
 /* USER CODE BEGIN PTD */
+typedef enum {
+	LeftSide,
+	RightSide
+} side;
+
+typedef enum {
+	StaleData,
+	GoodData
+} datastate;
+
+typedef enum {
+	ForwardAction,
+	BackwardAction,
+	LeftAction,
+	RightAction,
+	StopAction
+} DriveEnum;
+
+typedef enum {
+	SysStart,
+	TestPrint,
+	ForwardPrint,
+	BackwardPrint,
+	LeftPrint,
+	RightPrint,
+	StopPrint,
+	PWMstats
+} PrintEnum;
+
+
+typedef enum {
+	RXcomplete
+} ReceiveEnum;
+
+struct Motor {
+	side Location;
+	uint8_t currPWM;
+	DriveEnum Dir;
+	datastate VelState; // Velocity stale when new encoder value entered
+	uint32_t currEncode;
+	uint32_t currTime;
+	uint32_t prevEncode;
+	uint32_t prevTime;
+	float currVel;
+	datastate UState; // U control output stale when new encoder/velocity entered
+	float prevError;
+	float prevIntegral;
+	uint8_t currU;
+};
+
 
 /* USER CODE END PTD */
 
 /* Private define ------------------------------------------------------------*/
 /* USER CODE BEGIN PD */
+//#define ENABLE_LOG
+//#define TXUART_BIT
+//#define RXUART_BIT
 
+#define RXBUFFERSIZE 1
 /* USER CODE END PD */
 
 /* Private macro -------------------------------------------------------------*/
@@ -57,6 +115,24 @@ DMA_HandleTypeDef hdma_usart2_tx;
 
 osThreadId defaultTaskHandle;
 /* USER CODE BEGIN PV */
+/* UART handler declaration */
+__IO ITStatus TX_UartBusy = RESET;
+__IO ITStatus RX_UartReady = RESET;
+
+osThreadId PrintTaskHandle;
+osThreadId ReceiveTaskHandle;
+osThreadId DriveTaskHandle;
+osThreadId ReadSensorsTaskHandle;
+
+osMessageQId ReceiveMsgBox;
+osMessageQId PrintMsgBox;
+osMessageQId DriveMsgBox;
+osMessageQId ReadSensorsMsgBox;
+
+struct Motor LeftMotor;
+struct Motor RightMotor;
+
+struct CounterStruct counter_left, counter_right;
 
 /* USER CODE END PV */
 
@@ -72,7 +148,23 @@ static void MX_CRC_Init(void);
 void StartDefaultTask(void const * argument);
 
 /* USER CODE BEGIN PFP */
+void accelerate(struct Motor *MotorVals, uint8_t steps);
+void decelerate(struct Motor *MotorVals, uint8_t steps);
+void HAL_UART_TxCpltCallback(UART_HandleTypeDef *UartHandle);
+void HAL_UART_RxCpltCallback(UART_HandleTypeDef *UartHandle);
+void HAL_UART_ErrorCallback(UART_HandleTypeDef *UartHandle);
+void LOG_MSG(char *msg);
+void SendPacket();
+char * _float_to_char(float x);
+void SetMotor(struct Motor *MotorVals);
+uint8_t Vel2PWM(float vel_in);
+uint8_t PID_Left(float vel_in, float vel_out);
 
+
+void PrintTask(const void * unused);
+void ReceiveTask(const void * unused);
+void DriveTask(const void * unused);
+void ReadSensorsTask(const void * unused);
 /* USER CODE END PFP */
 
 /* Private user code ---------------------------------------------------------*/
@@ -133,6 +225,21 @@ int main(void)
 
   /* USER CODE BEGIN RTOS_QUEUES */
   /* add queues, ... */
+
+  osMessageQDef(PrintMsgBoxDef, 10, PrintEnum);
+  PrintMsgBox = osMessageCreate(osMessageQ(PrintMsgBoxDef), NULL);
+
+  osMessageQDef(ReceiveMsgBoxDef, 10, ReceiveEnum);
+  ReceiveMsgBox = osMessageCreate(osMessageQ(ReceiveMsgBoxDef), NULL);
+
+  osMessageQDef(DriveMsgBoxDef, 10, DriveEnum);
+  DriveMsgBox = osMessageCreate(osMessageQ(DriveMsgBoxDef), NULL);
+
+  osMessageQDef( ReadSensorsMsgBoxDef, 10, DriveEnum);
+  ReadSensorsMsgBox = osMessageCreate(osMessageQ( ReadSensorsMsgBoxDef), NULL);
+
+
+
   /* USER CODE END RTOS_QUEUES */
 
   /* Create the thread(s) */
@@ -142,6 +249,21 @@ int main(void)
 
   /* USER CODE BEGIN RTOS_THREADS */
   /* add threads, ... */
+
+  osThreadDef(ReceiveTaskDef, ReceiveTask, osPriorityNormal, 0, 128);
+  ReceiveTaskHandle = osThreadCreate(osThread(ReceiveTaskDef), NULL);
+
+  osThreadDef(PrintTaskDef, PrintTask, osPriorityBelowNormal, 0, 256);
+  PrintTaskHandle = osThreadCreate(osThread(PrintTaskDef), NULL);
+
+  osThreadDef(DriveTaskDef, DriveTask, osPriorityBelowNormal, 0, 256);
+  DriveTaskHandle = osThreadCreate(osThread(DriveTaskDef), NULL);
+
+  osThreadDef( ReadSensorsTaskDef,  ReadSensorsTask, osPriorityNormal, 0, 256);
+  ReadSensorsTaskHandle = osThreadCreate(osThread( ReadSensorsTaskDef), NULL);
+
+
+
   /* USER CODE END RTOS_THREADS */
 
   /* Start scheduler */
@@ -520,6 +642,599 @@ static void MX_GPIO_Init(void)
 
 /* USER CODE BEGIN 4 */
 
+// These will be functions I use
+#define RXBUFFERSIZE 1
+void ReceiveTask(const void * unused)
+{
+	osEvent os_event;
+  uint8_t RxBuffer[RXBUFFERSIZE];
+  HAL_StatusTypeDef HALstatus;
+//  char msg2[10];
+
+  for(;;)
+  {
+ //   osDelay(1);  // removed this and no more receive dma errors.  now getting tx errors i think
+	//	HAL_GPIO_WritePin(DEBUG_BIT_GPIO_Port, DEBUG_BIT_Pin, GPIO_PIN_RESET);
+
+    //  	RX_UartReady = RESET; // don't think I need this now we have mailboxes
+  	HALstatus=HAL_UART_Receive_DMA(&huart2, (uint8_t *)RxBuffer, RXBUFFERSIZE);
+
+//		itoa(HALstatus,msg2,10);
+//		LOG_MSG("\r\n Error: ");
+//		LOG_MSG(msg2);
+//		LOG_MSG("\r\n");
+
+  	switch (HALstatus)
+  	{
+  	case HAL_BUSY:
+  		// error here at receive dma.. ?? HAL_BUSY but then it gets unbusy
+  		break;
+  	case HAL_OK:
+  		os_event = osMessageGet(ReceiveMsgBox, osWaitForever); // wait for message
+  		if (os_event.status == osEventMessage) // receive buffer got something
+  		{
+  			switch(*RxBuffer)
+  			{
+  			case 'a': // left
+  				osMessagePut(DriveMsgBox, LeftAction, 0);
+  				osMessagePut(PrintMsgBox, LeftPrint, 0);
+  				break;
+  			case 'd': // right
+  				osMessagePut(DriveMsgBox, RightAction, 0);
+  				osMessagePut(PrintMsgBox, RightPrint, 0);
+  				break;
+  			case 'w': // Forward
+  				osMessagePut(DriveMsgBox, ForwardAction, 0);
+  				osMessagePut(PrintMsgBox, ForwardPrint, 0);
+  				break;
+  			case 's': // Backwards
+  				osMessagePut(DriveMsgBox, BackwardAction, 0);
+  		  	osMessagePut(PrintMsgBox, BackwardPrint, 0);
+  		  	break;
+  			case 'q': // stop
+  				osMessagePut(DriveMsgBox, StopAction, 0);
+  				osMessagePut(PrintMsgBox, StopPrint, 0);
+  				break;
+  			case 'r': // print stats
+  		  	osMessagePut(PrintMsgBox, PWMstats, 0);
+  		  	break;
+  			case ' ': // reboot
+  			  NVIC_SystemReset();  // This is failsafe.
+  			  break;
+  			case 't':
+  		  	osMessagePut(PrintMsgBox, TestPrint, 0);
+  		  	break;
+  			default:
+  				break;
+  			} // end switch
+
+#ifdef RXUART_BIT
+  			HAL_GPIO_WritePin(DEBUG_BIT_GPIO_Port, DEBUG_BIT_Pin, GPIO_PIN_RESET);
+#endif
+  		} //end if
+  		break;
+  	default: // remaining errors:
+//  		HAL_GPIO_WritePin(DEBUG_BIT_GPIO_Port, DEBUG_BIT_Pin, GPIO_PIN_SET);
+  		Error_Handler();
+  		break;
+  	} // end switch for HALstatus
+
+  } // end for
+} //end Task
+
+void PrintTask(const void * unused)
+{
+	osEvent os_event;
+	uint32_t print_event;
+	char message[50];
+	char msg2[10];
+
+  for(;;)
+  {
+//    osDelay(1);
+
+    os_event = osMessageGet(PrintMsgBox, osWaitForever); // wait for message
+		if (os_event.status == osEventMessage)
+		{
+			print_event = os_event.value.v;
+
+			switch(print_event)
+			{
+			case SysStart:
+				LOG_MSG("\r\nSYSTEM START\r\n");
+				break;
+			case TestPrint:
+	 			itoa(HAL_GetTick(),msg2,10);
+				LOG_MSG(msg2);
+				LOG_MSG("\r\n");
+				osDelay(1);
+	 			itoa(HAL_GetTick(),msg2,10);
+				LOG_MSG(msg2);
+				LOG_MSG("\r\n");
+				break;
+			case ForwardPrint:
+				LOG_MSG("Forward\r\n");
+				break;
+			case BackwardPrint:
+				LOG_MSG("Backward\r\n");
+				break;
+			case LeftPrint:
+				LOG_MSG("Left\r\n");
+				break;
+			case RightPrint:
+				LOG_MSG("Right\r\n");
+				break;
+			case StopPrint:
+				LOG_MSG("Stop\r\n");
+				break;
+	 		case PWMstats: // print
+	 			strncpy(message,"\r\nLeft: ",10);
+	 			if (LeftMotor.Dir == BackwardAction)
+	 				strncat(message,"-",5);
+	 			itoa(LeftMotor.currPWM,msg2,10);
+	 			strncat(message,msg2,10);
+	 			strncat(message,"  Right: ",10);
+	 			if (RightMotor.Dir == BackwardAction)
+	 				strncat(message,"-",5);
+	 			itoa(RightMotor.currPWM,msg2,10);
+	 			strncat(message,msg2,10);
+	 			strncat(message,"\r\n",5);
+	 			LOG_MSG(message);
+	 			break;
+			default:
+				break;
+			} // end switch
+		} //end if
+	} // end while
+} //end PrintTask
+
+#define ACCELERATION 5
+void DriveTask(const void * unused)
+{
+	osEvent os_event;
+	uint32_t drive_event;
+
+	//Setup
+  LeftMotor.Location = LeftSide;
+  RightMotor.Location = RightSide;
+
+  for(;;)
+   {
+ // 	osDelay(1);
+
+		os_event = osMessageGet(DriveMsgBox, osWaitForever); // wait for message
+		if (os_event.status == osEventMessage)
+		{
+			drive_event = os_event.value.v;
+
+			switch(drive_event)
+			{
+			case ForwardAction:
+				accelerate(&LeftMotor, ACCELERATION);
+				accelerate(&RightMotor, ACCELERATION);
+				break;
+			case BackwardAction:
+    		decelerate(&LeftMotor, ACCELERATION);
+    		decelerate(&RightMotor, ACCELERATION);
+				break;
+			case LeftAction:
+				accelerate(&RightMotor, ACCELERATION);
+				decelerate(&LeftMotor, ACCELERATION);
+				break;
+			case RightAction:
+    		accelerate(&LeftMotor, ACCELERATION);
+    		decelerate(&RightMotor, ACCELERATION);
+				break;
+			case StopAction:
+    		LeftMotor.currPWM = 0;
+    		RightMotor.currPWM = 0;
+    		LeftMotor.Dir = ForwardAction;
+    		RightMotor.Dir = ForwardAction;
+				break;
+			default:
+				break;
+			} // end switch
+			osMessagePut(PrintMsgBox, PWMstats, 0);
+			SetMotor(&RightMotor);
+			SetMotor(&LeftMotor);
+
+		} //end if
+	} // end while
+} //end PrintTask
+
+// Here we read the encoders and IMU every 10ms
+#define read
+
+void ReadSensorsTask(const void * unused)
+{
+//	for(;;)
+//	{
+//		osDelay(1);
+//	}
+
+//	LeftMotor.currEncode =
+//	LeftMotor.currTime =
+
+	uint32_t PrevWakeTime;
+	const uint32_t DelayTime = 500;
+	uint8_t onoff = 0;
+	char msg2[10];
+
+	HAL_GPIO_WritePin(DEBUG_BIT_GPIO_Port, DEBUG_BIT_Pin, GPIO_PIN_RESET);
+	onoff = 0;
+	PrevWakeTime = osKernelSysTick();
+
+	for (;;)
+	{
+		osDelayUntil(&PrevWakeTime, DelayTime);
+		if (onoff == 0)
+		{
+			HAL_GPIO_WritePin(DEBUG_BIT_GPIO_Port, DEBUG_BIT_Pin, GPIO_PIN_SET);
+			onoff = 1;
+//			osDelay(200);
+//			itoa(osKernelSysTick(),msg2,10);
+//			LOG_MSG(msg2);
+//			LOG_MSG("\r\n");
+		}
+		else
+		{
+			HAL_GPIO_WritePin(DEBUG_BIT_GPIO_Port, DEBUG_BIT_Pin, GPIO_PIN_RESET);
+			onoff = 0;
+//			osDelay(100);
+//			itoa(osKernelSysTick(),msg2,10);
+//			LOG_MSG(msg2);
+//			LOG_MSG("\r\n");
+		}
+//		itoa(PrevWakeTime,msg2,10);
+//		LOG_MSG(msg2);
+//		LOG_MSG("\r\n");
+
+	} // end for
+}
+
+
+
+/**
+  * @brief  Tx Transfer completed callback
+  * @param  UartHandle: UART handle.
+  * @note   This example shows a simple way to report end of DMA Tx transfer, and
+  *         you can add your own implementation.
+  * @retval None
+  */
+void HAL_UART_TxCpltCallback(UART_HandleTypeDef *UartHandle)
+{
+  /* Set transmission flag: trasfer complete*/
+
+  TX_UartBusy = RESET;
+#ifdef TXUART_BIT
+  HAL_GPIO_WritePin(DEBUG_BIT_GPIO_Port, DEBUG_BIT_Pin, GPIO_PIN_RESET);
+#endif
+}
+
+/**
+  * @brief  Rx Transfer completed callback
+  * @param  UartHandle: UART handle
+  * @note   This example shows a simple way to report end of DMA Rx transfer, and
+  *         you can add your own implementation.
+  * @retval None
+  */
+void HAL_UART_RxCpltCallback(UART_HandleTypeDef *UartHandle)
+{
+	/* Data ready in receive buffer */
+#ifdef RXUART_BIT
+	HAL_GPIO_WritePin(DEBUG_BIT_GPIO_Port, DEBUG_BIT_Pin, GPIO_PIN_SET);
+#endif
+  osMessagePut(ReceiveMsgBox, RXcomplete, 0);
+//	RX_UartReady = SET;  // I don't think I need this now that we have mailboxes
+}
+
+/**
+  * @brief  UART error callbacks
+  * @param  UartHandle: UART handle
+  * @note   This example shows a simple way to report transfer error, and you can
+  *         add your own implementation.
+  * @retval None
+  */
+void HAL_UART_ErrorCallback(UART_HandleTypeDef *UartHandle)
+{
+    Error_Handler(); // error not callback
+}
+
+
+void LOG_MSG(char *msg)
+{
+  HAL_StatusTypeDef HALstatus;
+
+	// Make sure TX isn't already sending something
+	while (TX_UartBusy == SET)
+	{
+	}
+
+	TX_UartBusy = SET;
+
+#ifdef TXUART_BIT
+	HAL_GPIO_WritePin(DEBUG_BIT_GPIO_Port, DEBUG_BIT_Pin, GPIO_PIN_SET);
+#endif
+
+	while ((HALstatus=HAL_UART_Transmit_DMA(&huart2, (uint8_t *)msg, (uint16_t)(strlen(msg)))) == HAL_BUSY)
+	{
+//		HAL_GPIO_WritePin(DEBUG_BIT_GPIO_Port, DEBUG_BIT_Pin, GPIO_PIN_SET);
+		osDelay(1);
+		// nothing
+	}
+
+	if (HALstatus != HAL_OK)
+	{
+			Error_Handler();
+	}
+//	else
+//		HAL_GPIO_WritePin(DEBUG_BIT_GPIO_Port, DEBUG_BIT_Pin, GPIO_PIN_RESET);
+
+
+}
+
+// This will need to be done every 10ms
+void SendPacket()
+{
+	// Call function for left encoder
+	// Call function for right encoder
+	// Call function for IMU (quaternion?)
+	// get current sysclock time (use this or some smaller value?)
+	// Packet number
+
+
+}
+
+// This doesn't seem to work for anything above 10 or below -10
+char * _float_to_char(float x) {
+		char buffer[20] = "00000000000000000000";
+    char *s = buffer + 20; // go to end of buffer ; Value correct - checked
+
+    uint16_t decimals;  // variable to store the decimals
+    int units;  // variable to store the units (part to left of decimal place)
+
+    if (x < 0) { // take care of negative numbers
+        decimals = (int)(x * -100000) % 100000; // make 1000 for 3 decimals etc.
+        units = (int)(-1 * x);
+    } else { // positive numbers
+        decimals = (int)(x * 100000) % 100000;
+        units = (int)x;
+    }
+
+    *--s = (decimals % 10) + '0';
+    decimals /= 10; // repeat for as many decimal places as you need
+    *--s = (decimals % 10) + '0';
+    decimals /= 10; // repeat for as many decimal places as you need
+    *--s = (decimals % 10) + '0';
+    decimals /= 10; // repeat for as many decimal places as you need
+    *--s = (decimals % 10) + '0';
+    decimals /= 10; // repeat for as many decimal places as you need
+    *--s = (decimals % 10) + '0';
+    *--s = '.';
+
+    while (units > 0) {
+        *--s = (units % 10) + '0';
+        units /= 10;
+    }
+    if (x < 0) *--s = '-'; // unary minus sign for negative numbers
+    return s;
+}
+
+//#define Motor_BIT
+// Range of count is 0 to 160
+//void SetMotor(side WheelSide, uint8_t PWM_value, direction Dir)
+void SetMotor(struct Motor *MotorVals)
+{
+  TIM_OC_InitTypeDef sConfigOC;
+  uint32_t TIM_CHANNEL_NUMBER = 0;
+
+#ifdef Motor_BIT
+	HAL_GPIO_WritePin(DEBUG_BIT_GPIO_Port, DEBUG_BIT_Pin, GPIO_PIN_SET);
+#endif
+
+#ifdef ENABLE_LOG
+  char message[100];
+ char *ptrMessage;
+ ptrMessage = message;
+  char msg2[10];
+#endif
+
+	sConfigOC.OCMode = TIM_OCMODE_PWM1;
+	sConfigOC.Pulse = MotorVals->currPWM;
+	sConfigOC.OCPolarity = TIM_OCPOLARITY_HIGH;
+  sConfigOC.OCNPolarity = TIM_OCNPOLARITY_HIGH;
+	sConfigOC.OCFastMode = TIM_OCFAST_DISABLE;
+  sConfigOC.OCIdleState = TIM_OCIDLESTATE_RESET;
+  sConfigOC.OCNIdleState = TIM_OCNIDLESTATE_RESET;
+
+	if (MotorVals->Location == LeftSide)
+		TIM_CHANNEL_NUMBER = TIM_CHANNEL_2;
+	else   // Right side
+		TIM_CHANNEL_NUMBER = TIM_CHANNEL_3;
+
+	if (HAL_TIM_PWM_ConfigChannel(&htim1, &sConfigOC, TIM_CHANNEL_NUMBER) != HAL_OK)
+	{
+	  Error_Handler();
+	}
+
+	HAL_TIM_PWM_Start(&htim1, TIM_CHANNEL_NUMBER);
+
+	if (MotorVals->Location == LeftSide)
+	{
+		// Forward is 1
+		if (MotorVals->Dir == ForwardAction)
+			HAL_GPIO_WritePin(MOTOR_CTRL_DIR_LEFT_GPIO_Port, MOTOR_CTRL_DIR_LEFT_Pin, GPIO_PIN_SET);
+		else
+			HAL_GPIO_WritePin(MOTOR_CTRL_DIR_LEFT_GPIO_Port, MOTOR_CTRL_DIR_LEFT_Pin, GPIO_PIN_RESET);
+	}
+	else // MotorVals->Location Right
+	{
+		// Forward is 1
+		if (MotorVals->Dir == ForwardAction)
+			HAL_GPIO_WritePin(MOTOR_CTRL_DIR_RIGHT_GPIO_Port, MOTOR_CTRL_DIR_RIGHT_Pin, GPIO_PIN_SET);
+		else
+			HAL_GPIO_WritePin(MOTOR_CTRL_DIR_RIGHT_GPIO_Port, MOTOR_CTRL_DIR_RIGHT_Pin, GPIO_PIN_RESET);
+	}
+//	HAL_GPIO_WritePin(MOTOR_CTRL_DIR_LEFT_GPIO_Port, MOTOR_CTRL_DIR_LEFT_Pin, GPIO_PIN_RESET);
+#ifdef ENABLE_LOG
+
+	// Need to do this so that message doesn't get replaced
+	while (TX_UartBusy == SET)
+	{
+	}
+
+	if (MotorVals->Location == LeftSide)
+		strncpy(message,"Left: ",10);
+	else
+		strncpy(message,"Right: ",10);
+
+	itoa(sConfigOC.Pulse,msg2,10);
+	strncat(message,msg2,5);
+//	strncat(message," ",5);
+	strncat(message,"\r\n",5);
+
+	// why doesn't this work????
+	//	snprintf(ptrMessage,30,"hi there %d\r\n",(uint)sConfigOC.Pulse);
+
+	LOG_MSG(message);
+
+#ifdef Motor_BIT
+	HAL_GPIO_WritePin(DEBUG_BIT_GPIO_Port, DEBUG_BIT_Pin, GPIO_PIN_RESET);
+#endif
+
+#endif
+}
+
+void accelerate(struct Motor *MotorVals, uint8_t steps)
+{
+	if (MotorVals->Dir == ForwardAction)
+	{
+		MotorVals->currPWM = MotorVals->currPWM + steps;
+		if (MotorVals->currPWM > 160)
+			MotorVals->currPWM = 160;
+	}
+	else // backward
+	{
+		if (steps > MotorVals->currPWM)
+		{
+			MotorVals->currPWM = (steps - MotorVals->currPWM);
+			MotorVals->Dir = ForwardAction;
+		}
+		else
+			MotorVals->currPWM = MotorVals->currPWM - steps;
+	}
+}
+
+void decelerate(struct Motor *MotorVals, uint8_t steps)
+{
+	if (MotorVals->Dir == BackwardAction)
+	{
+		MotorVals->currPWM = MotorVals->currPWM + steps;
+		if (MotorVals->currPWM > 160)
+			MotorVals->currPWM = 160;
+	}
+	else // Forward
+	{
+		if (steps > MotorVals->currPWM)
+		{
+			MotorVals->currPWM = (steps - MotorVals->currPWM);
+			MotorVals->Dir = BackwardAction;
+		}
+		else
+			MotorVals->currPWM = MotorVals->currPWM - steps;
+	}
+}
+
+
+
+#define MAX_SPEED 1.78816 // 1.78816 meters per second is 4mph which needs to be checked
+#define COUNTS_PER_PERIOD 160
+
+// Simple open loop
+// Velocity to PWM value
+// velocity must be in meters per second
+uint8_t Vel2PWM(float vel_in)
+{
+	float PWM_value;
+
+	PWM_value = vel_in*(COUNTS_PER_PERIOD/MAX_SPEED);
+	return((uint8_t)round(PWM_value));
+
+}
+
+#ifdef calc
+#define TICKS_PER_ENCODER_REV 600
+#define GEAR_RATIO 18
+#define WHEEL_RADIUS 0.12446
+#define METERS_PER_TICK (2*M_PI*WHEEL_RADIUS)/(TICKS_PER_ENCODER_REV*GEAR_RATIO)
+float CalcVelocity(struct Motor *MotorVals)
+{
+	uint32_t EncodeDelta;
+
+	if (MotorVals->VelState != GoodData)
+	{
+		EncodeDelta = MotorVals->currEncode - MotorVals->prevEncode;
+		MotorVals->currVel = EncodeDelta/(MotorVals->currTime-MotorVals->prevTime);
+		MotorVals->VelState = GoodData;
+	}
+}
+#endif
+
+/* get encoder value
+ *
+ */
+//currTime = HAL_GetTick();
+
+
+//Closed Loop PID controller for each wheel
+// Should I go one PID for both?
+//Let max u control be 160 for now.  Can adjust this later based on battery voltage
+#define Kp .5
+#define Ki 0
+#define Kd 0
+uint8_t PID_Left(float vel_in, float vel_out)
+{
+//#ifdef ENABLE_LOG
+//	char message[100];
+//#endif
+
+	static float prev_error = 0;
+	static float prev_integral = 0;
+	float curr_vel, curr_error, integral, derivative, u_current;
+	float deltaT = 0.010; // temporary.  Should get actual sysclock diff
+
+	// Make sure we don't exceed max velocity.  Will need to test this.
+	curr_vel = vel_in;
+	if (curr_vel > MAX_SPEED)
+		curr_vel = MAX_SPEED;
+
+	// This is velocity error adjusted so that control output is value of count for PWM
+	curr_error = (MAX_SPEED/COUNTS_PER_PERIOD)*(curr_vel-vel_out);
+
+	integral = ((curr_error+prev_error)/2)*deltaT+prev_integral;
+	derivative = (curr_error-prev_error)/deltaT;
+
+	u_current = Kp*curr_error + Ki*integral + Kd*derivative;
+
+	if (u_current > COUNTS_PER_PERIOD)
+		u_current = COUNTS_PER_PERIOD;
+	else
+		prev_integral= integral; // Only do this if not saturated
+
+	prev_error = curr_error;
+
+#ifdef ENABLE_LsdOG
+	sprintf(&message,"Left PID : vel_in %f vel_out %f curr_vel %f curr_err %f\r\n", \
+									vel_in, vel_out, curr_vel, curr_error);
+	LOG_MSG(message);
+	sprintf(&message,"Left PID : curr_integ %f deriv %f u_out %f\r\n", \
+									integral, derivative, u_current);
+	LOG_MSG(message);
+#endif
+
+	return((uint8_t)round(u_current));
+}
+
 /* USER CODE END 4 */
 
 /* USER CODE BEGIN Header_StartDefaultTask */
@@ -533,11 +1248,104 @@ void StartDefaultTask(void const * argument)
 {
 
   /* USER CODE BEGIN 5 */
+
+
+	// encoder init
+	hspix = &hspi1;
+
+	int error = 0;
+
+	//left counter configuration
+	counter_left.count_mode = QUADRX1;
+	counter_left.running_mode = FREE_RUN;
+	counter_left.index_mode = DISABLE_INDX;
+	counter_left.clock_filter_mode = FILTER_1;
+	counter_left.flag_mode = CY_FLAG;
+	counter_left.data_width = BYTE_4;
+	counter_left.enable_counter = EN_CNTR;
+	counter_left.pin = LEFT_CNT_CS_N_Pin;
+	counter_left.port = LEFT_CNT_CS_N_GPIO_Port;
+	counter_left.dtr_value = 0;
+	counter_left.counter_value = 0;
+	//encoder_init(&counter_left);
+
+	//right counter configuration
+	counter_right.count_mode = QUADRX1;
+	counter_right.running_mode = FREE_RUN;
+	counter_right.index_mode = DISABLE_INDX;
+	counter_right.clock_filter_mode = FILTER_1;
+	counter_right.flag_mode = CY_FLAG;
+	counter_right.data_width = BYTE_4;
+	counter_right.enable_counter = EN_CNTR;
+	counter_right.pin = RIGHT_CNT_CS_N_Pin;
+	counter_right.port = RIGHT_CNT_CS_N_GPIO_Port;
+	counter_right.dtr_value = 0;
+	counter_right.counter_value = 0;
+	encoder_init(&counter_right);
+
+	char message[100];
+	char msg2[100];
+
+
+//  char message[100];
+
+	HAL_TIM_PWM_Start(&htim1, TIM_CHANNEL_2);
+	HAL_TIM_PWM_Start(&htim1, TIM_CHANNEL_3);
+
+	osMessagePut(PrintMsgBox, SysStart, 0);
+
+	osDelay(200);
+
   /* Infinite loop */
   for(;;)
   {
-    osDelay(1);
+    osDelay(10);
+
+		read_counter(&counter_right);
+
+		//get the total clicks from start
+		//uint32_t right_total = counter_right.counter_value;
+
+		//sprintf(message,"counter value %d\n\r",(int)left_total);
+		strcpy(message, "Counter Value: ");
+		itoa(counter_right.counter_value, msg2, 10);
+		strcat(message, msg2);
+		strcat(message, "\n\r");
+		LOG_MSG(message);
+
+
+
+
+//#define TEST_PWM
+#ifdef TEST_PWM
+  	uint8_t loopy = 0;
+
+  	for (loopy=0;loopy<160;loopy++)
+    {
+//    	loopy++;
+//    	if (loopy == 161)
+//    		loopy = 0;
+
+    	RightMotor.currPWM = 160-loopy;
+    	RightMotor.Dir = ForwardAction;
+    	LeftMotor.currPWM = loopy;
+    	LeftMotor.Dir = ForwardAction;
+    	SetMotor(&RightMotor);
+    	SetMotor(&LeftMotor);
+    	osDelay(100);
+    }
+#endif
+
+//#define TEST_FLOAT_FUNCTION
+#ifdef TEST_FLOAT_FUNCTION
+  	strncpy(message,"Float: ",30);
+  	strncat(message,_float_to_char(-9.1234568),10);
+  	strncat(message,"\r\n",5);
+  	LOG_MSG(message);
+#endif
+
   }
+
   /* USER CODE END 5 */ 
 }
 
@@ -570,7 +1378,11 @@ void Error_Handler(void)
 {
   /* USER CODE BEGIN Error_Handler_Debug */
   /* User can add his own implementation to report the HAL error return state */
-
+  while(1) {
+  	HAL_GPIO_WritePin(DEBUG_BIT_GPIO_Port, DEBUG_BIT_Pin, GPIO_PIN_SET);
+	  LOG_MSG("error\r\n");
+	  NVIC_SystemReset();  // This is failsafe in case system errors out
+  }
   /* USER CODE END Error_Handler_Debug */
 }
 
