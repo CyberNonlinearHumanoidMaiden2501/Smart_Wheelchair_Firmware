@@ -1,7 +1,7 @@
 [PreviousGenFiles]
-HeaderPath=C:/Users/Chris/STM32CubeIDE/workspace_1.0.1/Wheelchair_uC/Inc
+HeaderPath=C:/Users/Chris/Documents/GitHub/Wheelchair-STM32/Inc
 HeaderFiles=FreeRTOSConfig.h;stm32l4xx_it.h;stm32l4xx_hal_conf.h;main.h;
-SourcePath=C:/Users/Chris/STM32CubeIDE/workspace_1.0.1/Wheelchair_uC/Src
+SourcePath=C:/Users/Chris/Documents/GitHub/Wheelchair-STM32/Src
 SourceFiles=freertos.c;stm32l4xx_it.c;stm32l4xx_hal_msp.c;stm32l4xx_hal_timebase_tim.c;main.c;
 
 [PreviousLibFiles]

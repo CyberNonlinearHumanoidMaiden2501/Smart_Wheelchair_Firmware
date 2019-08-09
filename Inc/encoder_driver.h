@@ -99,22 +99,22 @@ int encoder_init(struct CounterStruct*);
 void read_counter(struct CounterStruct*);
 
 /*read write and clear functions*/
-void clear(void);
-void write_reg(uint8_t, uint8_t);
-void read_reg(uint8_t, uint8_t, uint8_t*);
-void load(uint8_t);
+void clear(struct CounterStruct*, uint8_t);
+void write_reg(struct CounterStruct*, uint8_t, uint8_t);
+void read_reg(struct CounterStruct*, uint8_t, uint8_t, uint8_t*);
+void load(struct CounterStruct*, uint8_t);
 
-void write_mdr0(uint8_t);
-void write_mdr1(uint8_t);
-void write_dtr(uint8_t);
+void write_mdr0(struct CounterStruct*, uint8_t);
+void write_mdr1(struct CounterStruct*, uint8_t);
+void write_dtr(struct CounterStruct*, uint8_t);
 
-void read_mdr0(uint8_t*);
-void read_mdr1(uint8_t*);
-void read_otr(uint8_t, uint32_t*);
-void read_str(uint8_t*);
-void read_cntr(uint8_t, uint32_t*);
+void read_mdr0(struct CounterStruct*, uint8_t*);
+void read_mdr1(struct CounterStruct*, uint8_t*);
+void read_otr(struct CounterStruct*, uint8_t, uint32_t*);
+void read_str(struct CounterStruct*, uint8_t*);
+void read_cntr(struct CounterStruct*, uint8_t, uint32_t*);
 
-void load_cntr(void);
-void load_otr(void);
+void load_cntr(struct CounterStruct*);
+void load_otr(struct CounterStruct*);
 
 #endif /* INC_ENCODER_DRIVER_H_ */
