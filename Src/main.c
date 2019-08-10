@@ -44,8 +44,8 @@ typedef enum {
 } datastate;
 
 typedef enum {
-	ForwardAction,
 	BackwardAction,
+	ForwardAction,
 	LeftAction,
 	RightAction,
 	StopAction
@@ -158,6 +158,7 @@ void HAL_UART_TxCpltCallback(UART_HandleTypeDef *UartHandle);
 void HAL_UART_RxCpltCallback(UART_HandleTypeDef *UartHandle);
 void HAL_UART_ErrorCallback(UART_HandleTypeDef *UartHandle);
 void LOG_MSG(char *msg);
+void BIN_MSG(uint8_t *msg, uint16_t length);
 void SetMotor(struct Motor *MotorVals);
 uint8_t Vel2PWM(float vel_in);
 uint8_t PID(float vel_in, struct Motor *MotorVals);
@@ -726,7 +727,7 @@ void PrintTask(const void * unused)
 	uint32_t print_event;
 	char message[50];
 	char msg2[10];
-	char packet[20];
+	uint8_t packet[16];
 
   for(;;)
   {
@@ -834,9 +835,7 @@ void PrintTask(const void * unused)
 	 			memcpy(packet+4,&LeftMotor.currCounter,4);
 	 			memcpy(packet+8,(uint32_t *)&RightMotor.Dir,1);
 	 			memcpy(packet+12,(uint32_t *)&LeftMotor.Dir,1);
-	 			packet[16] = '\0';
-	 			LOG_MSG(packet);
-
+	 			BIN_MSG(packet,16);
 				break;
 			default:
 				break;
@@ -957,8 +956,8 @@ void ReadSensorsTask(const void * unused)
 
 //		osMessagePut(PrintMsgBox, PrintRightCounter, 0);
 //		osMessagePut(PrintMsgBox, PrintLeftCounter, 0);
-		osMessagePut(PrintMsgBox, PrintCounters, 0);
-//		osMessagePut(PrintMsgBox, SendPacket, 0);
+//		osMessagePut(PrintMsgBox, PrintCounters, 0);
+		osMessagePut(PrintMsgBox, SendPacket, 0);
 
 	}
 }
@@ -1038,6 +1037,29 @@ void LOG_MSG(char *msg)
 //	else
 //		HAL_GPIO_WritePin(DEBUG_BIT_GPIO_Port, DEBUG_BIT_Pin, GPIO_PIN_RESET);
 }
+
+void BIN_MSG(uint8_t *msg, uint16_t length)
+{
+  HAL_StatusTypeDef HALstatus;
+
+	// Make sure TX isn't already sending something
+	while (TX_UartBusy == SET)
+	{
+	}
+
+	TX_UartBusy = SET;
+
+	while ((HALstatus=HAL_UART_Transmit_DMA(&huart2, msg, length)) == HAL_BUSY)
+	{
+		osDelay(1);
+	}
+
+	if (HALstatus != HAL_OK)
+	{
+			Error_Handler();
+	}
+}
+
 
 
 //#define Motor_BIT
