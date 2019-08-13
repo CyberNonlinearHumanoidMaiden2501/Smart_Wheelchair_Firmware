@@ -86,8 +86,10 @@ void Error_Handler(void);
 #define I2C_SDA_GPIO_Port GPIOB
 #define RIGHT_CNT_INT_N_Pin GPIO_PIN_5
 #define RIGHT_CNT_INT_N_GPIO_Port GPIOB
+#define RIGHT_CNT_INT_N_EXTI_IRQn EXTI9_5_IRQn
 #define LEFT_CNT_INT_N_Pin GPIO_PIN_6
 #define LEFT_CNT_INT_N_GPIO_Port GPIOB
+#define LEFT_CNT_INT_N_EXTI_IRQn EXTI9_5_IRQn
 #define MOTOR_CTRL_DIR_LEFT_Pin GPIO_PIN_7
 #define MOTOR_CTRL_DIR_LEFT_GPIO_Port GPIOB
 /* USER CODE BEGIN Private defines */

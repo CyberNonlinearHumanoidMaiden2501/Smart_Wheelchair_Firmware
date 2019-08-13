@@ -63,7 +63,15 @@ typedef enum {
 	PrintLeftCounter,
 	PrintRightCounter,
 	PrintCounters,
-	SendPacket
+	SendPacket,
+	PrintDiffs,
+	LeftCarryInt,
+	RightCarryInt,
+	LeftBorrowInt,
+	RightBorrowInt,
+	LeftStatus,
+	RightStatus
+
 } PrintEnum;
 
 
@@ -75,10 +83,12 @@ struct Motor {
 	side Location;
 	uint8_t currPWM;
 	DriveEnum Dir;
+	uint8_t EncIntStatus;
 	datastate VelState; // Velocity stale when new encoder value entered
 	uint32_t currCounter;
 //	uint32_t currTime;
 	uint32_t prevCounter;
+	int32_t CountDiff;
 //	uint32_t prevTime;
 	int32_t currVel;
 	datastate UState; // U control output stale when new encoder/velocity entered
@@ -161,8 +171,9 @@ void LOG_MSG(char *msg);
 void BIN_MSG(uint8_t *msg, uint16_t length);
 void SetMotor(struct Motor *MotorVals);
 uint8_t Vel2PWM(float vel_in);
-uint8_t PID(float vel_in, struct Motor *MotorVals);
+void PID(uint32_t input, struct Motor *MotorVals);
 void CalcVelocity(struct Motor *MotorVals);
+void CalcEncDiff(struct Motor *MotorVals);
 
 void PrintTask(const void * unused);
 void ReceiveTask(const void * unused);
@@ -254,13 +265,13 @@ int main(void)
   osThreadDef(ReceiveTaskDef, ReceiveTask, osPriorityNormal, 0, 256);
   ReceiveTaskHandle = osThreadCreate(osThread(ReceiveTaskDef), NULL);
 
-  osThreadDef(PrintTaskDef, PrintTask, osPriorityBelowNormal, 0, 300);
+  osThreadDef(PrintTaskDef, PrintTask, osPriorityBelowNormal, 0, 310);
   PrintTaskHandle = osThreadCreate(osThread(PrintTaskDef), NULL);
 
   osThreadDef(DriveTaskDef, DriveTask, osPriorityBelowNormal, 0, 256);
   DriveTaskHandle = osThreadCreate(osThread(DriveTaskDef), NULL);
 
-  osThreadDef( ReadSensorsTaskDef,  ReadSensorsTask, osPriorityNormal, 0, 450);
+  osThreadDef( ReadSensorsTaskDef,  ReadSensorsTask, osPriorityNormal, 0, 256);
   ReadSensorsTaskHandle = osThreadCreate(osThread( ReadSensorsTaskDef), NULL);
 
   /* USER CODE END RTOS_THREADS */
@@ -633,9 +644,13 @@ static void MX_GPIO_Init(void)
 
   /*Configure GPIO pins : RIGHT_CNT_INT_N_Pin LEFT_CNT_INT_N_Pin */
   GPIO_InitStruct.Pin = RIGHT_CNT_INT_N_Pin|LEFT_CNT_INT_N_Pin;
-  GPIO_InitStruct.Mode = GPIO_MODE_IT_RISING;
+  GPIO_InitStruct.Mode = GPIO_MODE_IT_FALLING;
   GPIO_InitStruct.Pull = GPIO_NOPULL;
   HAL_GPIO_Init(GPIOB, &GPIO_InitStruct);
+
+  /* EXTI interrupt init*/
+  HAL_NVIC_SetPriority(EXTI9_5_IRQn, 5, 0);
+  HAL_NVIC_EnableIRQ(EXTI9_5_IRQn);
 
 }
 
@@ -676,23 +691,23 @@ void ReceiveTask(const void * unused)
   			{
   			case 'a': // left
   				osMessagePut(DriveMsgBox, LeftAction, 0);
-  				osMessagePut(PrintMsgBox, LeftPrint, 0);
+//  				osMessagePut(PrintMsgBox, LeftPrint, 0);
   				break;
   			case 'd': // right
   				osMessagePut(DriveMsgBox, RightAction, 0);
-  				osMessagePut(PrintMsgBox, RightPrint, 0);
+//  				osMessagePut(PrintMsgBox, RightPrint, 0);
   				break;
   			case 'w': // Forward
   				osMessagePut(DriveMsgBox, ForwardAction, 0);
-  				osMessagePut(PrintMsgBox, ForwardPrint, 0);
+//  				osMessagePut(PrintMsgBox, ForwardPrint, 0);
   				break;
   			case 's': // Backwards
   				osMessagePut(DriveMsgBox, BackwardAction, 0);
-  		  	osMessagePut(PrintMsgBox, BackwardPrint, 0);
+//  		  	osMessagePut(PrintMsgBox, BackwardPrint, 0);
   		  	break;
   			case 'q': // stop
   				osMessagePut(DriveMsgBox, StopAction, 0);
-  				osMessagePut(PrintMsgBox, StopPrint, 0);
+//  				osMessagePut(PrintMsgBox, StopPrint, 0);
   				break;
   			case 'r': // print stats
   		  	osMessagePut(PrintMsgBox, PWMstats, 0);
@@ -734,6 +749,11 @@ void PrintTask(const void * unused)
     os_event = osMessageGet(PrintMsgBox, osWaitForever); // wait for message
 		if (os_event.status == osEventMessage)
 		{
+			// Wait till UART available
+			while (TX_UartBusy == SET)
+			{
+			}
+
 			print_event = os_event.value.v;
 
 			switch(print_event)
@@ -752,7 +772,6 @@ void PrintTask(const void * unused)
 				LOG_MSG("\r\n");
 #endif
 				LOG_MSG("here");
-
 				break;
 			case ForwardPrint:
 				LOG_MSG("Forward\r\n");
@@ -794,7 +813,6 @@ void PrintTask(const void * unused)
 	 				strcat(message, msg2);
 	 				strcat(message, "\n\r");
 	 				LOG_MSG(message);
-	 				osDelay(100);
 	 			}
 	 			break;
 	 		case PrintRightCounter:
@@ -808,7 +826,6 @@ void PrintTask(const void * unused)
 	 				strcat(message, msg2);
 	 				strcat(message, "\n\r");
 	 				LOG_MSG(message);
-	 				osDelay(100);
 	 			}
 	 			break;
 	 		case PrintCounters:
@@ -830,13 +847,55 @@ void PrintTask(const void * unused)
 	 				LOG_MSG(message);
 	 			}
 	 			break;
+	 		case PrintDiffs:
+	 			if ((RightMotor.currCounter != RightMotor.prevCounter) || (LeftMotor.currCounter != LeftMotor.prevCounter))
+	 			{
+		 			CalcEncDiff(&RightMotor);
+		 			CalcEncDiff(&LeftMotor);
+
+	 				strcpy(message, "RD: ");
+	 				itoa(RightMotor.CountDiff, msg2, 10);
+	 				strcat(message, msg2);
+	 				strcat(message, "\tLD: ");
+	 				itoa(LeftMotor.CountDiff, msg2, 10);
+	 				strcat(message, msg2);
+	 				strcat(message, "\n\r");
+	 				LOG_MSG(message);
+	 			}
+	 			break;
 	 		case SendPacket:
-	 			memcpy(packet,&RightMotor.currCounter,4);
-	 			memcpy(packet+4,&LeftMotor.currCounter,4);
+	 			CalcEncDiff(&RightMotor);
+	 			CalcEncDiff(&LeftMotor);
+	 			memcpy(packet,&RightMotor.CountDiff,4);
+	 			memcpy(packet+4,&LeftMotor.CountDiff,4);
 	 			memcpy(packet+8,(uint32_t *)&RightMotor.Dir,1);
 	 			memcpy(packet+12,(uint32_t *)&LeftMotor.Dir,1);
 	 			BIN_MSG(packet,16);
 				break;
+	 		case LeftCarryInt:
+ 				LOG_MSG("Left Carry Int\r\n");
+ 				break;
+	 		case RightCarryInt:
+ 				LOG_MSG("Right Carry Int\r\n");
+ 				break;
+	 		case LeftBorrowInt:
+ 				LOG_MSG("Left Borrow Int\r\n");
+ 				break;
+	 		case RightBorrowInt:
+ 				LOG_MSG("Right Borrow Int\r\n");
+ 				break;
+	 		case RightStatus:
+ 				strcat(message, "Right Status: ");
+ 				itoa(RightMotor.EncIntStatus, msg2, 10);
+ 				strcat(message, msg2);
+ 				LOG_MSG(message);
+ 				break;
+	 		case LeftStatus:
+ 				strcat(message, "Left Status: ");
+ 				itoa(LeftMotor.EncIntStatus, msg2, 10);
+ 				strcat(message, msg2);
+ 				LOG_MSG(message);
+ 				break;
 			default:
 				break;
 			} // end switch
@@ -844,7 +903,7 @@ void PrintTask(const void * unused)
 	} // end while
 } //end PrintTask
 
-#define ACCELERATION 5
+#define ACCELERATION 1
 void DriveTask(const void * unused)
 {
 	osEvent os_event;
@@ -889,6 +948,7 @@ void DriveTask(const void * unused)
 				break;
 			} // end switch
 //			osMessagePut(PrintMsgBox, PWMstats, 0);
+
 			SetMotor(&RightMotor);
 			SetMotor(&LeftMotor);
 
@@ -912,7 +972,7 @@ void ReadSensorsTask(const void * unused)
 	counter_left.running_mode = FREE_RUN;
 	counter_left.index_mode = DISABLE_INDX;
 	counter_left.clock_filter_mode = FILTER_1;
-	counter_left.flag_mode = CY_FLAG;
+	counter_left.flag_mode = (CY_FLAG | BW_FLAG);
 	counter_left.data_width = BYTE_4;
 	counter_left.enable_counter = EN_CNTR;
 	counter_left.pin = LEFT_CNT_CS_N_Pin;
@@ -926,7 +986,7 @@ void ReadSensorsTask(const void * unused)
 	counter_right.running_mode = FREE_RUN;
 	counter_right.index_mode = DISABLE_INDX;
 	counter_right.clock_filter_mode = FILTER_1;
-	counter_right.flag_mode = CY_FLAG;
+	counter_right.flag_mode = (CY_FLAG | BW_FLAG);
 	counter_right.data_width = BYTE_4;
 	counter_right.enable_counter = EN_CNTR;
 	counter_right.pin = RIGHT_CNT_CS_N_Pin;
@@ -946,17 +1006,21 @@ void ReadSensorsTask(const void * unused)
 
 		RightMotor.prevCounter = RightMotor.currCounter;
 		RightMotor.currCounter = counter_right.counter_value;
-		RightMotor.VelState = StaleData;
-		CalcVelocity(&RightMotor);
+//		RightMotor.VelState = StaleData;
+//		CalcVelocity(&RightMotor);
 
 		LeftMotor.prevCounter = LeftMotor.currCounter;
 		LeftMotor.currCounter = counter_left.counter_value;
-		LeftMotor.VelState = StaleData;
-		CalcVelocity(&LeftMotor);
+//		LeftMotor.VelState = StaleData;
+//		CalcVelocity(&LeftMotor);
+
+//		osMessagePut(PrintMsgBox, PrintPID, 0);
+
 
 //		osMessagePut(PrintMsgBox, PrintRightCounter, 0);
 //		osMessagePut(PrintMsgBox, PrintLeftCounter, 0);
 //		osMessagePut(PrintMsgBox, PrintCounters, 0);
+//		osMessagePut(PrintMsgBox, PrintDiffs, 0);
 		osMessagePut(PrintMsgBox, SendPacket, 0);
 
 	}
@@ -1006,6 +1070,52 @@ void HAL_UART_RxCpltCallback(UART_HandleTypeDef *UartHandle)
 void HAL_UART_ErrorCallback(UART_HandleTypeDef *UartHandle)
 {
     Error_Handler(); // error not callback
+}
+
+
+/**
+ * @brief EXTI line detection callbacks
+ * @param GPIO_Pin: Specifies the pins connected EXTI line
+ * @retval None
+ */
+void HAL_GPIO_EXTI_Callback(uint16_t GPIO_Pin)
+{
+
+  //***********************************************
+  // Find out which GPIO (button) generated the
+  // interrupt and service it.
+  //***********************************************
+  switch (GPIO_Pin)
+  {
+  case RIGHT_CNT_INT_N_Pin:
+  	read_str(&counter_right, &RightMotor.EncIntStatus);
+  	clear(&counter_right, CLR_STR);
+
+  	#ifdef EXTRA_DEBUG
+  	if (RightMotor.EncIntStatus & CY_FLAG) // overflow
+  		osMessagePut(PrintMsgBox, RightCarryInt, 0);
+  	if (RightMotor.EncIntStatus & BW_FLAG) // underflow
+  		osMessagePut(PrintMsgBox, RightBorrowInt, 0);
+		osMessagePut(PrintMsgBox, RightStatus, 0);
+#endif
+
+  	break;
+  case LEFT_CNT_INT_N_Pin:
+  	read_str(&counter_left, &LeftMotor.EncIntStatus);
+  	clear(&counter_left, CLR_STR);
+
+  	#ifdef EXTRA_DEBUG
+  	if (LeftMotor.EncIntStatus & CY_FLAG) // overflow
+  		osMessagePut(PrintMsgBox, LeftCarryInt, 0);
+  	if (LeftMotor.EncIntStatus & BW_FLAG) // underblow
+  		osMessagePut(PrintMsgBox, LeftBorrowInt, 0);
+		osMessagePut(PrintMsgBox, LeftStatus, 0);
+#endif
+
+		break;
+  default:
+	  break;
+  }
 }
 
 
@@ -1190,57 +1300,71 @@ void CalcVelocity(struct Motor *MotorVals)
 	}
 }
 
+#define UINT32_MAX_VALUE 0xFFFFFFFF
+void CalcEncDiff(struct Motor *MotorVals)
+{
+	if (MotorVals->EncIntStatus & CY_FLAG) // overflow
+	{
+		// This will be a positive value in CountDiff
+		MotorVals->CountDiff = MotorVals->currCounter + (UINT32_MAX_VALUE - MotorVals->prevCounter) + 1;
+		MotorVals->EncIntStatus = 0;
+	}
+	else if (MotorVals->EncIntStatus & BW_FLAG) // underflow
+	{
+		// Neg value in countdiff
+		MotorVals->CountDiff = -((UINT32_MAX_VALUE - MotorVals->currCounter) + MotorVals->prevCounter + 1);
+		MotorVals->EncIntStatus = 0;
+	}
+	else
+	{
+		MotorVals->CountDiff = MotorVals->currCounter - MotorVals->prevCounter;
+	}
+}
+
 /* get encoder value
  *
  */
 //currTime = HAL_GetTick();
 
+#define hih
 #ifdef hih
 //Closed Loop PID controller for each wheel
-// Should I go one PID for both?
 //Let max u control be 160 for now.  Can adjust this later based on battery voltage
+// Assume max speed is 4mph which is
 #define Kp .5
 #define Ki 0
 #define Kd 0
-uint8_t PID(float vel_in, struct Motor *MotorVals)
+#define MAX_DIFF 2469
+#define MAX_PWM_COUNTS 160
+void PID(uint32_t input, struct Motor *MotorVals)
 {
-//#ifdef ENABLE_LOG
-//	char message[100];
-//#endif
-
-	float curr_vel, curr_error, integral, derivative, u_current;
-	float deltaT = 0.010; // temporary.  Should get actual sysclock diff
+	// Let's start with the desired encoder difference as the input
+	// Assuming 4mph (1.788), This is a delta of 2469 ticks in 100ms
+	// So 100% duty cycle PWM is 2469 input.
+	// So scale error by 15.43 to get range from 0 to 160
+	float curr_input, curr_error, integral, derivative;
+	float deltaT = 0.100; // temporary.  Should get actual sysclock diff
 
 	// Make sure we don't exceed max velocity.  Will need to test this.
-	curr_vel = vel_in;
-	if (curr_vel > MAX_SPEED)
-		curr_vel = MAX_SPEED;
+	curr_input = input;
+	if (curr_input > MAX_DIFF)
+		curr_input = MAX_DIFF;
 
 	// This is velocity error adjusted so that control output is value of count for PWM
-	curr_error = (MAX_SPEED/COUNTS_PER_PERIOD)*(curr_vel-vel_out);
+	curr_error = (MAX_DIFF/MAX_PWM_COUNTS)*(curr_input - MotorVals->CountDiff);
 
-	integral = ((curr_error+prev_error)/2)*deltaT+prev_integral;
-	derivative = (curr_error-prev_error)/deltaT;
+	integral = ((curr_error + MotorVals->prevError)/2)*deltaT+MotorVals->prevIntegral;
+	derivative = (curr_error - MotorVals->prevError)/deltaT;
 
-	u_current = Kp*curr_error + Ki*integral + Kd*derivative;
+	MotorVals->currU = (uint8_t)(Kp*curr_error + Ki*integral + Kd*derivative);
 
-	if (u_current > COUNTS_PER_PERIOD)
-		u_current = COUNTS_PER_PERIOD;
+	if (MotorVals->currU > MAX_PWM_COUNTS)
+		MotorVals->currU = MAX_PWM_COUNTS;
 	else
-		prev_integral= integral; // Only do this if not saturated
+		MotorVals->prevIntegral = integral; // Only do this if not saturated
 
-	prev_error = curr_error;
+	MotorVals->prevError = curr_error;
 
-#ifdef ENABLE_LsdOG
-	sprintf(&message,"Left PID : vel_in %f vel_out %f curr_vel %f curr_err %f\r\n", \
-									vel_in, vel_out, curr_vel, curr_error);
-	LOG_MSG(message);
-	sprintf(&message,"Left PID : curr_integ %f deriv %f u_out %f\r\n", \
-									integral, derivative, u_current);
-	LOG_MSG(message);
-#endif
-
-	return((uint8_t)round(u_current));
 }
 #endif
 
