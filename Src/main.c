@@ -743,6 +743,7 @@ void PrintTask(const void * unused)
 	char message[50];
 	char msg2[10];
 	uint8_t packet[16];
+	uint8_t packetnum = 0;
 
   for(;;)
   {
@@ -864,13 +865,15 @@ void PrintTask(const void * unused)
 	 			}
 	 			break;
 	 		case SendPacket:
+	 			packetnum++;
 	 			CalcEncDiff(&RightMotor);
 	 			CalcEncDiff(&LeftMotor);
 	 			memcpy(packet,&RightMotor.CountDiff,4);
 	 			memcpy(packet+4,&LeftMotor.CountDiff,4);
-	 			memcpy(packet+8,(uint32_t *)&RightMotor.Dir,1);
-	 			memcpy(packet+12,(uint32_t *)&LeftMotor.Dir,1);
-	 			BIN_MSG(packet,16);
+//	 			memcpy(packet+8,(uint32_t *)&RightMotor.Dir,1);
+//	 			memcpy(packet+12,(uint32_t *)&LeftMotor.Dir,1);
+	 			packet[8] = packetnum;
+	 			BIN_MSG(packet,9);
 				break;
 	 		case LeftCarryInt:
  				LOG_MSG("Left Carry Int\r\n");
@@ -1387,7 +1390,7 @@ void StartDefaultTask(void const * argument)
 	HAL_TIM_PWM_Start(&htim1, TIM_CHANNEL_2);
 	HAL_TIM_PWM_Start(&htim1, TIM_CHANNEL_3);
 
-	osMessagePut(PrintMsgBox, SysStart, 0);
+//	osMessagePut(PrintMsgBox, SysStart, 0);
 
 	osDelay(200);
 
