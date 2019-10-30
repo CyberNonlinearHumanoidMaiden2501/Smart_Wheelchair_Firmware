@@ -699,16 +699,16 @@ void ReceiveTask(const void * unused)
   				break;
   			case 'w': // Forward
   			case 3: // JMS
-  				LeftMotor -> currPWM = RxBuffer[1];
-  				RightMotor -> currPWM = RxBuffer[2];
+  				LeftMotor.currPWM = RxBuffer[1];
+  				RightMotor.currPWM = RxBuffer[2];
   				osMessagePut(DriveMsgBox, ForwardAction, 0);
 //  				osMessagePut(PrintMsgBox, ForwardPrint, 0);
 
   				break;
   			case 's': // Backwards
   			case 0: // JMS
-  				LeftMotor -> currPWM = RxBuffer[1];
-  				RightMotor -> currPWM = RxBuffer[2];
+  				LeftMotor.currPWM = RxBuffer[1];
+  				RightMotor.currPWM = RxBuffer[2];
   				osMessagePut(DriveMsgBox, BackwardAction, 0);
 //  		  	osMessagePut(PrintMsgBox, BackwardPrint, 0);
 
@@ -876,17 +876,18 @@ void PrintTask(const void * unused)
 	 			packetnum++;
 	 			CalcEncDiff(&RightMotor);
 	 			CalcEncDiff(&LeftMotor);
-	 			memcpy(packet,&RightMotor.CountDiff,4);
-	 			memcpy(packet+4,&LeftMotor.CountDiff,4);
+	 			packet[0] = packetnum;
+	 			packet[1] = 0;
+	 			packet[2] = 0;
+	 			packet[3] = 0;
+	 			packet[4] = 0;
 //	 			memcpy(packet+8,(uint32_t *)&RightMotor.Dir,1);
 //	 			memcpy(packet+12,(uint32_t *)&LeftMotor.Dir,1);
-	 			memcpy(packet+8,RightMotor -> CurrPWM,1);
-	 			memcpy(packet+9,LeftMotor -> CurrPWM, 1);
-	 			packet[8] = RightMotor -> CurrPWM;
-	 			packet[9] = LeftMotor -> CurrPWM;
-	 			packet[10] = 10;
-	 			packet[11] = packetnum;
-	 			BIN_MSG(packet,12);
+	 			packet[5] = RightMotor.currPWM;
+	 			packet[6] = LeftMotor.currPWM;
+	 			memcpy(packet+7,&RightMotor.CountDiff,4);
+	 			memcpy(packet+11,&LeftMotor.CountDiff,4);
+	 			BIN_MSG(packet,15);
 				break;
 	 		case LeftCarryInt:
  				LOG_MSG("Left Carry Int\r\n");
@@ -939,12 +940,16 @@ void DriveTask(const void * unused)
 			switch(drive_event) //JMS
 			{
 			case ForwardAction:
-				accelerate(&LeftMotor, 0);
-				accelerate(&RightMotor, 0);
+				LeftMotor.Dir = ForwardAction;
+				RightMotor.Dir = ForwardAction;
+			//	accelerate(&LeftMotor, 0);
+			//	accelerate(&RightMotor, 0);
 				break;
 			case BackwardAction:
-    		decelerate(&LeftMotor, 0);
-    		decelerate(&RightMotor, 0);
+				LeftMotor.Dir = BackwardAction;
+				RightMotor.Dir = BackwardAction;
+    	//	decelerate(&LeftMotor, 0);
+    	//	decelerate(&RightMotor, 0);
 				break;
 			case LeftAction:
 				accelerate(&RightMotor, ACCELERATION);
