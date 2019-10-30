@@ -699,17 +699,19 @@ void ReceiveTask(const void * unused)
   				break;
   			case 'w': // Forward
   			case 3: // JMS
-  				osMessagePut(DriveMsgBox, ForwardAction, 0);
-//  				osMessagePut(PrintMsgBox, ForwardPrint, 0);
   				LeftMotor -> currPWM = RxBuffer[1];
   				RightMotor -> currPWM = RxBuffer[2];
+  				osMessagePut(DriveMsgBox, ForwardAction, 0);
+//  				osMessagePut(PrintMsgBox, ForwardPrint, 0);
+
   				break;
   			case 's': // Backwards
   			case 0: // JMS
-  				osMessagePut(DriveMsgBox, BackwardAction, 0);
-//  		  	osMessagePut(PrintMsgBox, BackwardPrint, 0);
   				LeftMotor -> currPWM = RxBuffer[1];
   				RightMotor -> currPWM = RxBuffer[2];
+  				osMessagePut(DriveMsgBox, BackwardAction, 0);
+//  		  	osMessagePut(PrintMsgBox, BackwardPrint, 0);
+
   		  	break;
   			case 'q': // stop
   				osMessagePut(DriveMsgBox, StopAction, 0);
