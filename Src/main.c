@@ -657,7 +657,7 @@ static void MX_GPIO_Init(void)
 /* USER CODE BEGIN 4 */
 
 // These will be functions I use
-#define RXBUFFERSIZE 1
+#define RXBUFFERSIZE 3 //was 1 JMS
 void ReceiveTask(const void * unused)
 {
 	osEvent os_event;
@@ -698,12 +698,18 @@ void ReceiveTask(const void * unused)
 //  				osMessagePut(PrintMsgBox, RightPrint, 0);
   				break;
   			case 'w': // Forward
+  			case 3: // JMS
   				osMessagePut(DriveMsgBox, ForwardAction, 0);
 //  				osMessagePut(PrintMsgBox, ForwardPrint, 0);
+  				LeftMotor -> currPWM = RxBuffer[1];
+  				RightMotor -> currPWM = RxBuffer[2];
   				break;
   			case 's': // Backwards
+  			case 0: // JMS
   				osMessagePut(DriveMsgBox, BackwardAction, 0);
 //  		  	osMessagePut(PrintMsgBox, BackwardPrint, 0);
+  				LeftMotor -> currPWM = RxBuffer[1];
+  				RightMotor -> currPWM = RxBuffer[2];
   		  	break;
   			case 'q': // stop
   				osMessagePut(DriveMsgBox, StopAction, 0);
@@ -864,7 +870,7 @@ void PrintTask(const void * unused)
 	 				LOG_MSG(message);
 	 			}
 	 			break;
-	 		case SendPacket:
+	 		case SendPacket: //JMS
 	 			packetnum++;
 	 			CalcEncDiff(&RightMotor);
 	 			CalcEncDiff(&LeftMotor);
@@ -872,8 +878,13 @@ void PrintTask(const void * unused)
 	 			memcpy(packet+4,&LeftMotor.CountDiff,4);
 //	 			memcpy(packet+8,(uint32_t *)&RightMotor.Dir,1);
 //	 			memcpy(packet+12,(uint32_t *)&LeftMotor.Dir,1);
-	 			packet[8] = packetnum;
-	 			BIN_MSG(packet,9);
+	 			memcpy(packet+8,RightMotor -> CurrPWM,1);
+	 			memcpy(packet+9,LeftMotor -> CurrPWM, 1);
+	 			packet[8] = RightMotor -> CurrPWM;
+	 			packet[9] = LeftMotor -> CurrPWM;
+	 			packet[10] = 10;
+	 			packet[11] = packetnum;
+	 			BIN_MSG(packet,12);
 				break;
 	 		case LeftCarryInt:
  				LOG_MSG("Left Carry Int\r\n");
@@ -906,7 +917,7 @@ void PrintTask(const void * unused)
 	} // end while
 } //end PrintTask
 
-#define ACCELERATION 1
+#define ACCELERATION 1 //was 1 JMS
 void DriveTask(const void * unused)
 {
 	osEvent os_event;
@@ -923,15 +934,15 @@ void DriveTask(const void * unused)
 		{
 			drive_event = os_event.value.v;
 
-			switch(drive_event)
+			switch(drive_event) //JMS
 			{
 			case ForwardAction:
-				accelerate(&LeftMotor, ACCELERATION);
-				accelerate(&RightMotor, ACCELERATION);
+				accelerate(&LeftMotor, 0);
+				accelerate(&RightMotor, 0);
 				break;
 			case BackwardAction:
-    		decelerate(&LeftMotor, ACCELERATION);
-    		decelerate(&RightMotor, ACCELERATION);
+    		decelerate(&LeftMotor, 0);
+    		decelerate(&RightMotor, 0);
 				break;
 			case LeftAction:
 				accelerate(&RightMotor, ACCELERATION);
@@ -965,7 +976,7 @@ void DriveTask(const void * unused)
 void ReadSensorsTask(const void * unused)
 {
 	uint32_t PrevWakeTime;
-	const uint32_t DelayTime = 100;
+	const uint32_t DelayTime = 10; //JMS
 
 	// encoder init
 	hspix = &hspi1;
