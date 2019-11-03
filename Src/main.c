@@ -957,12 +957,16 @@ void DriveTask(const void * unused)
     	//	decelerate(&RightMotor, 0);
 				break;
 			case LeftAction:
-				accelerate(&RightMotor, ACCELERATION);
-				decelerate(&LeftMotor, ACCELERATION);
+				LeftMotor.Dir = BackwardAction;
+				RightMotor.Dir =  ForwardAction;
+				//accelerate(&RightMotor, ACCELERATION);
+				//decelerate(&LeftMotor, ACCELERATION);
 				break;
 			case RightAction:
-    		accelerate(&LeftMotor, ACCELERATION);
-    		decelerate(&RightMotor, ACCELERATION);
+				LeftMotor.Dir = ForwardAction;
+				RightMotor.Dir = BackwardAction;
+    		//accelerate(&LeftMotor, ACCELERATION);
+    		//decelerate(&RightMotor, ACCELERATION);
 				break;
 			case StopAction:
     		LeftMotor.currPWM = 0;
