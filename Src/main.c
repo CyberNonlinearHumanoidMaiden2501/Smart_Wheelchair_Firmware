@@ -690,23 +690,28 @@ void ReceiveTask(const void * unused)
   			switch(*RxBuffer)
   			{
   			case 'a': // left
+            case 0x01:  // jk
   				osMessagePut(DriveMsgBox, LeftAction, 0);
+  				LeftMotor.currPWM = RxBuffer[1];
+  				RightMotor.currPWM = RxBuffer[2];
 //  				osMessagePut(PrintMsgBox, LeftPrint, 0);
   				break;
   			case 'd': // right
+            case 0x02:  // jk
   				osMessagePut(DriveMsgBox, RightAction, 0);
+  				LeftMotor.currPWM = RxBuffer[1];
+  				RightMotor.currPWM = RxBuffer[2];
 //  				osMessagePut(PrintMsgBox, RightPrint, 0);
   				break;
   			case 'w': // Forward
-  			case 3: // JMS
+            case 0x03:  // jk
   				LeftMotor.currPWM = RxBuffer[1];
   				RightMotor.currPWM = RxBuffer[2];
   				osMessagePut(DriveMsgBox, ForwardAction, 0);
 //  				osMessagePut(PrintMsgBox, ForwardPrint, 0);
-
   				break;
   			case 's': // Backwards
-  			case 0: // JMS
+            case 0x00:  // jk
   				LeftMotor.currPWM = RxBuffer[1];
   				RightMotor.currPWM = RxBuffer[2];
   				osMessagePut(DriveMsgBox, BackwardAction, 0);
