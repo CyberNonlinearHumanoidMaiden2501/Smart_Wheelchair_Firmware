@@ -137,6 +137,7 @@ osThreadId PrintTaskHandle;
 osThreadId ReceiveTaskHandle;
 osThreadId DriveTaskHandle;
 osThreadId ReadSensorsTaskHandle;
+osThreadId SinePilotTaskHandle;
 
 osMessageQId ReceiveMsgBox;
 osMessageQId PrintMsgBox;
@@ -179,6 +180,7 @@ void PrintTask(const void * unused);
 void ReceiveTask(const void * unused);
 void DriveTask(const void * unused);
 void ReadSensorsTask(const void * unused);
+void SinePilotTask(const void * unused);
 /* USER CODE END PFP */
 
 /* Private user code ---------------------------------------------------------*/
@@ -271,9 +273,11 @@ int main(void)
   osThreadDef(DriveTaskDef, DriveTask, osPriorityBelowNormal, 0, 256);
   DriveTaskHandle = osThreadCreate(osThread(DriveTaskDef), NULL);
 
-  osThreadDef( ReadSensorsTaskDef,  ReadSensorsTask, osPriorityNormal, 0, 256);
+  osThreadDef(ReadSensorsTaskDef,  ReadSensorsTask, osPriorityNormal, 0, 256);
   ReadSensorsTaskHandle = osThreadCreate(osThread( ReadSensorsTaskDef), NULL);
 
+  osThreadDef(SinePilotTaskDef,  SinePilotTask, osPriorityBelowNormal, 0, 256);
+  SinePilotTaskHandle = osThreadCreate(osThread( SinePilotTaskDef), NULL);
   /* USER CODE END RTOS_THREADS */
 
   /* Start scheduler */
@@ -1054,6 +1058,25 @@ void ReadSensorsTask(const void * unused)
 		osMessagePut(PrintMsgBox, SendPacket, 0);
 
 	}
+}
+
+
+// SinePilotTask: Automatically pilot the chair w/ a sine wave throttle input
+//
+// CURRENTLY UNFINISHED (skeleton)
+// TODO(Jake):
+//  * calculate pwm values for a sine wave
+//  * add in periodic time delays
+//  * check for emergency stop signals from RecieveTask()
+void SinePilotTask(const void * unused)
+{
+    osEvent os_event;
+ 
+    while(1){
+        os_event = osSignalWait(0x1, osWaitForever);
+
+    }
+
 }
 
 /**
