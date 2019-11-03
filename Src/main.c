@@ -107,6 +107,8 @@ struct Motor {
 //#define RXUART_BIT
 
 #define RXBUFFERSIZE 1
+#define RAMPSTEPDELAY 20     // number of msec per step of discrete ramp fcn.
+#define RAMPSTEPSIZE 1      // pwm value increase per step of discrete ramp fcn.
 /* USER CODE END PD */
 
 /* Private macro -------------------------------------------------------------*/
@@ -137,7 +139,7 @@ osThreadId PrintTaskHandle;
 osThreadId ReceiveTaskHandle;
 osThreadId DriveTaskHandle;
 osThreadId ReadSensorsTaskHandle;
-osThreadId SinePilotTaskHandle;
+osThreadId StepPilotTaskHandle;
 
 osMessageQId ReceiveMsgBox;
 osMessageQId PrintMsgBox;
@@ -180,7 +182,7 @@ void PrintTask(const void * unused);
 void ReceiveTask(const void * unused);
 void DriveTask(const void * unused);
 void ReadSensorsTask(const void * unused);
-void SinePilotTask(const void * unused);
+void StepPilotTask(const void * unused);
 /* USER CODE END PFP */
 
 /* Private user code ---------------------------------------------------------*/
@@ -276,8 +278,8 @@ int main(void)
   osThreadDef(ReadSensorsTaskDef,  ReadSensorsTask, osPriorityNormal, 0, 256);
   ReadSensorsTaskHandle = osThreadCreate(osThread( ReadSensorsTaskDef), NULL);
 
-  osThreadDef(SinePilotTaskDef,  SinePilotTask, osPriorityBelowNormal, 0, 256);
-  SinePilotTaskHandle = osThreadCreate(osThread( SinePilotTaskDef), NULL);
+  osThreadDef(StepPilotTaskDef,  StepPilotTask, osPriorityBelowNormal, 0, 256);
+  StepPilotTaskHandle = osThreadCreate(osThread( StepPilotTaskDef), NULL);
   /* USER CODE END RTOS_THREADS */
 
   /* Start scheduler */
@@ -1061,20 +1063,40 @@ void ReadSensorsTask(const void * unused)
 }
 
 
-// SinePilotTask: Automatically pilot the chair w/ a sine wave throttle input
+// StepPilotTask: Automatically pilot the chair w/ a sine wave throttle input
+// author: Jake Keller
 //
-// CURRENTLY UNFINISHED (skeleton)
-// TODO(Jake):
-//  * calculate pwm values for a sine wave
-//  * add in periodic time delays
-//  * check for emergency stop signals from RecieveTask()
-void SinePilotTask(const void * unused)
+// CURRENTLY UNTESTED!
+// TODO(all): test run on wheelchair
+//
+void StepPilotTask(const void * unused)
 {
     osEvent os_event;
  
     while(1){
-        os_event = osSignalWait(0x1, osWaitForever);
-
+        osSignalWait(0x1, osWaitForever);   // wait for trigger flag
+        // stop motors
+        LeftMotor.currPWM = 0;
+        RightMotor.currPWM = 0;
+        LeftMotor.Dir = ForwardAction;
+        RightMotor.Dir = ForwardAction;
+        SetMotor(&RightMotor);
+        SetMotor(&LeftMotor);
+        // check for a kill signal at the beginning of each step
+        // .currPWM could be incremented directly (instead of using i),
+        // but that risks runaway PWM if other tasks modify it during the loop
+        // .Dir could be a problem as well, but that can be addressed later
+        for(int i = 0; osSignalWait(0x2, 0) == osOK; i += RAMPSTEPSIZE){
+            osDelay(RAMPSTEPDELAY);
+            LeftMotor.currPWM = RightMotor.currPWM = i;
+            SetMotor(&RightMotor);
+            SetMotor(&LeftMotor);
+        }
+        // stop motors
+        LeftMotor.currPWM = 0;
+        RightMotor.currPWM = 0;
+        SetMotor(&RightMotor);
+        SetMotor(&LeftMotor);
     }
 
 }
