@@ -113,8 +113,9 @@ struct Motor {
 //#define RXUART_BIT
 
 #define RXBUFFERSIZE 3 //was 1 JMS
-#define RAMPSTEPDELAY 20     // number of msec per step of discrete ramp fcn.
+#define RAMPSTEPDELAY 50     // number of msec per step of discrete ramp fcn.
 #define RAMPSTEPSIZE 1      // pwm value increase per step of discrete ramp fcn.
+#define RAMPMAX 100
 /* USER CODE END PD */
 
 /* Private macro -------------------------------------------------------------*/
@@ -284,7 +285,7 @@ int main(void)
   osThreadDef(ReadSensorsTaskDef,  ReadSensorsTask, osPriorityNormal, 0, 256);
   ReadSensorsTaskHandle = osThreadCreate(osThread(ReadSensorsTaskDef), NULL);
 
-  osThreadDef(RampPilotTaskDef,  RampPilotTask, osPriorityBelowNormal, 1, 0);
+  osThreadDef(RampPilotTaskDef,  RampPilotTask, osPriorityBelowNormal, 1, 256);
   RampPilotTaskHandle = osThreadCreate(osThread(RampPilotTaskDef), NULL);
   /* USER CODE END RTOS_THREADS */
 
@@ -1103,7 +1104,8 @@ void RampPilotTask(const void * unused)
         // .currPWM could be incremented directly (instead of using i),
         // but that risks runaway PWM if other tasks modify it during the loop
         // .Dir could be a problem as well, but that can be addressed later
-        for(int i = 0; osSignalWait(THREAD_KILL, 0).status == osOK;
+        for(int i = 0;
+        		(osSignalWait(THREAD_KILL, 0).status == osOK) && (i < RAMPMAX);
                 i += RAMPSTEPSIZE){
             osDelay(RAMPSTEPDELAY);
             LeftMotor.currPWM = RightMotor.currPWM = i;
