@@ -79,6 +79,12 @@ typedef enum {
 	RXcomplete
 } ReceiveEnum;
 
+typedef enum {
+    THREAD_CLEAR    = 0x00000000,
+    THREAD_ARM      = 0x00000001,
+    THREAD_KILL     = 0x00000002
+} ThreadSignal;
+
 struct Motor {
 	side Location;
 	uint8_t currPWM;
@@ -139,7 +145,7 @@ osThreadId PrintTaskHandle;
 osThreadId ReceiveTaskHandle;
 osThreadId DriveTaskHandle;
 osThreadId ReadSensorsTaskHandle;
-osThreadId StepPilotTaskHandle;
+osThreadId RampPilotTaskHandle;
 
 osMessageQId ReceiveMsgBox;
 osMessageQId PrintMsgBox;
@@ -182,7 +188,7 @@ void PrintTask(const void * unused);
 void ReceiveTask(const void * unused);
 void DriveTask(const void * unused);
 void ReadSensorsTask(const void * unused);
-void StepPilotTask(const void * unused);
+void RampPilotTask(const void * unused);
 /* USER CODE END PFP */
 
 /* Private user code ---------------------------------------------------------*/
@@ -276,10 +282,10 @@ int main(void)
   DriveTaskHandle = osThreadCreate(osThread(DriveTaskDef), NULL);
 
   osThreadDef(ReadSensorsTaskDef,  ReadSensorsTask, osPriorityNormal, 0, 256);
-  ReadSensorsTaskHandle = osThreadCreate(osThread( ReadSensorsTaskDef), NULL);
+  ReadSensorsTaskHandle = osThreadCreate(osThread(ReadSensorsTaskDef), NULL);
 
-  osThreadDef(StepPilotTaskDef,  StepPilotTask, osPriorityBelowNormal, 0, 256);
-  StepPilotTaskHandle = osThreadCreate(osThread( StepPilotTaskDef), NULL);
+  osThreadDef(RampPilotTaskDef,  RampPilotTask, osPriorityBelowNormal, 1, 0);
+  RampPilotTaskHandle = osThreadCreate(osThread(RampPilotTaskDef), NULL);
   /* USER CODE END RTOS_THREADS */
 
   /* Start scheduler */
@@ -724,8 +730,13 @@ void ReceiveTask(const void * unused)
   				RightMotor.currPWM = RxBuffer[2];
   				osMessagePut(DriveMsgBox, BackwardAction, 0);
 //  		  	osMessagePut(PrintMsgBox, BackwardPrint, 0);
-
   		  	break;
+            case 'z':   // auto run
+                // Set arm flag and clear kill flag for RampPilotTask
+                // setting THREAD_CLEAR may do nothing #debug
+                osSignalSet(RampPilotTaskHandle, THREAD_CLEAR);
+                osSignalSet(RampPilotTaskHandle, THREAD_ARM);
+            break;
   			case 'q': // stop
   				osMessagePut(DriveMsgBox, StopAction, 0);
 //  				osMessagePut(PrintMsgBox, StopPrint, 0);
@@ -948,7 +959,10 @@ void DriveTask(const void * unused)
 		os_event = osMessageGet(DriveMsgBox, osWaitForever); // wait for message
 		if (os_event.status == osEventMessage)
 		{
-            // TODO(Jake): set kill flag (0x2) for RampPilotTask
+            // Set kill flag and clear arm flag for RampPilotTask
+            // setting THREAD_CLEAR may do nothing #debug
+            osSignalSet(RampPilotTaskHandle, THREAD_CLEAR);
+            osSignalSet(RampPilotTaskHandle, THREAD_KILL);
 			drive_event = os_event.value.v;
 
 			switch(drive_event) //JMS
@@ -1066,18 +1080,18 @@ void ReadSensorsTask(const void * unused)
 }
 
 
-// StepPilotTask: Automatically pilot the chair w/ a sine wave throttle input
+// RampPilotTask: Automatically pilot the chair w/ a sine wave throttle input
 // author: Jake Keller
 //
 // CURRENTLY UNTESTED!
 // TODO(all): test run on wheelchair
 //
-void StepPilotTask(const void * unused)
+void RampPilotTask(const void * unused)
 {
 //    osEvent os_event;
  
     while(1){
-        osSignalWait(0x1, osWaitForever);   // wait for trigger flag
+        osSignalWait(THREAD_ARM, osWaitForever);   // wait for trigger flag
         // stop motors
         LeftMotor.currPWM = 0;
         RightMotor.currPWM = 0;
@@ -1089,7 +1103,8 @@ void StepPilotTask(const void * unused)
         // .currPWM could be incremented directly (instead of using i),
         // but that risks runaway PWM if other tasks modify it during the loop
         // .Dir could be a problem as well, but that can be addressed later
-        for(int i = 0; osSignalWait(0x2, 0).status == osOK; i += RAMPSTEPSIZE){
+        for(int i = 0; osSignalWait(THREAD_KILL, 0).status == osOK;
+                i += RAMPSTEPSIZE){
             osDelay(RAMPSTEPDELAY);
             LeftMotor.currPWM = RightMotor.currPWM = i;
             SetMotor(&RightMotor);
