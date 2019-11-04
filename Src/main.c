@@ -106,7 +106,7 @@ struct Motor {
 //#define TXUART_BIT
 //#define RXUART_BIT
 
-#define RXBUFFERSIZE 1
+#define RXBUFFERSIZE 3 //was 1 JMS
 #define RAMPSTEPDELAY 20     // number of msec per step of discrete ramp fcn.
 #define RAMPSTEPSIZE 1      // pwm value increase per step of discrete ramp fcn.
 /* USER CODE END PD */
@@ -663,7 +663,6 @@ static void MX_GPIO_Init(void)
 /* USER CODE BEGIN 4 */
 
 // These will be functions I use
-#define RXBUFFERSIZE 3 //was 1 JMS
 void ReceiveTask(const void * unused)
 {
 	osEvent os_event;
@@ -693,6 +692,9 @@ void ReceiveTask(const void * unused)
   		os_event = osMessageGet(ReceiveMsgBox, osWaitForever); // wait for message
   		if (os_event.status == osEventMessage) // receive buffer got something
   		{
+            // TODO(Jake):
+            // * add case statement for RampPilotTask
+            // * ensure kill flag (0x2) is cleared before setting arm flag (0x1)
   			switch(*RxBuffer)
   			{
   			case 'a': // left
@@ -946,6 +948,7 @@ void DriveTask(const void * unused)
 		os_event = osMessageGet(DriveMsgBox, osWaitForever); // wait for message
 		if (os_event.status == osEventMessage)
 		{
+            // TODO(Jake): set kill flag (0x2) for RampPilotTask
 			drive_event = os_event.value.v;
 
 			switch(drive_event) //JMS
@@ -1071,7 +1074,7 @@ void ReadSensorsTask(const void * unused)
 //
 void StepPilotTask(const void * unused)
 {
-    osEvent os_event;
+//    osEvent os_event;
  
     while(1){
         osSignalWait(0x1, osWaitForever);   // wait for trigger flag
@@ -1086,7 +1089,7 @@ void StepPilotTask(const void * unused)
         // .currPWM could be incremented directly (instead of using i),
         // but that risks runaway PWM if other tasks modify it during the loop
         // .Dir could be a problem as well, but that can be addressed later
-        for(int i = 0; osSignalWait(0x2, 0) == osOK; i += RAMPSTEPSIZE){
+        for(int i = 0; osSignalWait(0x2, 0).status == osOK; i += RAMPSTEPSIZE){
             osDelay(RAMPSTEPDELAY);
             LeftMotor.currPWM = RightMotor.currPWM = i;
             SetMotor(&RightMotor);
