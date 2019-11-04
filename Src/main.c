@@ -1112,6 +1112,14 @@ void RampPilotTask(const void * unused)
             SetMotor(&RightMotor);
             SetMotor(&LeftMotor);
         }
+        for(int i = RAMPMAX;
+        		(osSignalWait(THREAD_KILL, 0).status == osOK) && (i > 0);
+                i -= RAMPSTEPSIZE){
+            osDelay(RAMPSTEPDELAY);
+            LeftMotor.currPWM = RightMotor.currPWM = i;
+            SetMotor(&RightMotor);
+            SetMotor(&LeftMotor);
+        }
         // stop motors
         LeftMotor.currPWM = 0;
         RightMotor.currPWM = 0;
