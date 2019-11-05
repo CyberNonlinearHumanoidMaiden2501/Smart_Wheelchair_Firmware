@@ -112,7 +112,7 @@ struct Motor {
 //#define TXUART_BIT
 //#define RXUART_BIT
 
-#define RXBUFFERSIZE 3 //was 1 JMS
+#define RXBUFFERSIZE 5 //was 1 JMS
 #define RAMPSTEPDELAY 50     // number of msec per step of discrete ramp fcn.
 #define RAMPSTEPSIZE 1      // pwm value increase per step of discrete ramp fcn.
 #define RAMPMAX 100
@@ -147,6 +147,7 @@ osThreadId ReceiveTaskHandle;
 osThreadId DriveTaskHandle;
 osThreadId ReadSensorsTaskHandle;
 osThreadId RampPilotTaskHandle;
+osThreadId SinPilotTaskHandle;
 
 osMessageQId ReceiveMsgBox;
 osMessageQId PrintMsgBox;
@@ -157,6 +158,7 @@ struct Motor LeftMotor;
 struct Motor RightMotor;
 
 struct CounterStruct counter_left, counter_right;
+uint8_t sinCtl[4]; //amplitude, offset, frequency, number of periods
 
 /* USER CODE END PV */
 
@@ -190,6 +192,7 @@ void ReceiveTask(const void * unused);
 void DriveTask(const void * unused);
 void ReadSensorsTask(const void * unused);
 void RampPilotTask(const void * unused);
+void SinPilotTask(const void * unused);
 /* USER CODE END PFP */
 
 /* Private user code ---------------------------------------------------------*/
@@ -276,7 +279,7 @@ int main(void)
   osThreadDef(ReceiveTaskDef, ReceiveTask, osPriorityNormal, 0, 256);
   ReceiveTaskHandle = osThreadCreate(osThread(ReceiveTaskDef), NULL);
 
-  osThreadDef(PrintTaskDef, PrintTask, osPriorityBelowNormal, 0, 310);
+  osThreadDef(PrintTaskDef, PrintTask, osPriorityBelowNormal, 0, 330);
   PrintTaskHandle = osThreadCreate(osThread(PrintTaskDef), NULL);
 
   osThreadDef(DriveTaskDef, DriveTask, osPriorityBelowNormal, 0, 256);
@@ -285,8 +288,11 @@ int main(void)
   osThreadDef(ReadSensorsTaskDef,  ReadSensorsTask, osPriorityNormal, 0, 256);
   ReadSensorsTaskHandle = osThreadCreate(osThread(ReadSensorsTaskDef), NULL);
 
-  osThreadDef(RampPilotTaskDef,  RampPilotTask, osPriorityBelowNormal, 1, 256);
+  osThreadDef(RampPilotTaskDef,  RampPilotTask, osPriorityBelowNormal, 1, 280);
   RampPilotTaskHandle = osThreadCreate(osThread(RampPilotTaskDef), NULL);
+
+  osThreadDef(SinPilotTaskDef,  SinPilotTask, osPriorityBelowNormal, 1, 290);
+  SinPilotTaskHandle = osThreadCreate(osThread(SinPilotTaskDef), NULL);
   /* USER CODE END RTOS_THREADS */
 
   /* Start scheduler */
@@ -738,6 +744,14 @@ void ReceiveTask(const void * unused)
                 osSignalSet(RampPilotTaskHandle, THREAD_CLEAR);
                 osSignalSet(RampPilotTaskHandle, THREAD_ARM);
             break;
+            case 'y': // auto run
+                osSignalSet(SinPilotTaskHandle, THREAD_CLEAR);
+                osSignalSet(SinPilotTaskHandle, THREAD_ARM);
+            	sinCtl[0] = RxBuffer[1];
+            	sinCtl[1] = RxBuffer[2];
+            	sinCtl[2] = RxBuffer[3];
+            	sinCtl[3] = RxBuffer[4];
+
   			case 'q': // stop
   				osMessagePut(DriveMsgBox, StopAction, 0);
 //  				osMessagePut(PrintMsgBox, StopPrint, 0);
@@ -964,6 +978,8 @@ void DriveTask(const void * unused)
             // setting THREAD_CLEAR may do nothing #debug
             osSignalSet(RampPilotTaskHandle, THREAD_CLEAR);
             osSignalSet(RampPilotTaskHandle, THREAD_KILL);
+            osSignalSet(SinPilotTaskHandle, THREAD_CLEAR);
+            osSignalSet(SinPilotTaskHandle, THREAD_KILL);
 			drive_event = os_event.value.v;
 
 			switch(drive_event) //JMS
@@ -1075,7 +1091,7 @@ void ReadSensorsTask(const void * unused)
 //		osMessagePut(PrintMsgBox, PrintLeftCounter, 0);
 //		osMessagePut(PrintMsgBox, PrintCounters, 0);
 //		osMessagePut(PrintMsgBox, PrintDiffs, 0);
-		osMessagePut(PrintMsgBox, SendPacket, 0);
+//		osMessagePut(PrintMsgBox, SendPacket, 0);
 
 	}
 }
@@ -1084,7 +1100,6 @@ void ReadSensorsTask(const void * unused)
 // RampPilotTask: Automatically pilot the chair w/ a sine wave throttle input
 // author: Jake Keller
 //
-// CURRENTLY UNTESTED!
 // TODO(all): test run on wheelchair
 //
 void RampPilotTask(const void * unused)
@@ -1129,6 +1144,117 @@ void RampPilotTask(const void * unused)
 
 }
 
+// RampPilotTask: Automatically pilot the chair w/ a sine wave throttle input
+// author: Jonathan Service
+//
+// CURRENTLY UNTESTED!
+// TODO(all): test run on wheelchair
+//
+
+void SinPilotTask(const void * unused)
+{
+
+	char message[50];
+	char msg2[10];
+	uint8_t delay = 10;
+	int samples;
+
+	//    osEvent os_event;
+	int pwmVal = 0;
+
+	    while(1){
+	        osSignalWait(THREAD_ARM, osWaitForever);   // wait for trigger flag
+	        //delay = 1;//(sinCtl[2] >= 33) ? 1 : 1.0/(sinCtl[2]/31.0);
+	        samples = 10 /(sinCtl[2]*.01) + 1;
+	        strcpy(message, " Samples: ");
+			itoa(samples, msg2, 10);
+			strcat(message, msg2);
+			//strcat(message, "\n\r");
+			LOG_MSG(message);
+	        // stop motors
+	        //LeftMotor.currPWM = 0;
+	        //RightMotor.currPWM = 0;
+	        //LeftMotor.Dir = ForwardAction;
+	        //RightMotor.Dir = ForwardAction;
+	        //SetMotor(&RightMotor);
+	        //SetMotor(&LeftMotor);
+	        // check for a kill signal at the beginning of each step
+	        // .currPWM could be incremented directly (instead of using i),
+	        // but that risks runaway PWM if other tasks modify it during the loop
+	        // .Dir could be a problem as well, but that can be addressed later
+	        for(int j = 0; j < sinCtl[3]; ++j){
+	        	for(int i = 0;
+					(osSignalWait(THREAD_KILL, 0).status == osOK) && (i < samples);
+					++i){
+					osDelay(delay);
+					pwmVal =  sinCtl[0]*sin(2*3.14592*.01*i*sinCtl[2]/10) + sinCtl[1];
+					if(pwmVal > 0)
+					{
+						LeftMotor.currPWM = RightMotor.currPWM = pwmVal;
+						if(LeftMotor.Dir == BackwardAction)
+						{
+							LeftMotor.Dir = ForwardAction;
+							RightMotor.Dir = ForwardAction;
+						}
+					} else
+					{
+						LeftMotor.currPWM = RightMotor.currPWM = -pwmVal;
+						if(LeftMotor.Dir == ForwardAction)
+						{
+						   LeftMotor.Dir = BackwardAction;
+						   RightMotor.Dir = BackwardAction;
+						}
+					}
+
+					SetMotor(&RightMotor);
+					SetMotor(&LeftMotor);
+					strcpy(message, " ");
+					itoa(pwmVal, msg2, 10);
+					strcat(message, msg2);
+					//strcat(message, "\n\r");
+					LOG_MSG(message);
+
+				}
+	        	LOG_MSG("\n\r");
+				/*for(int i = 15;
+					(osSignalWait(THREAD_KILL, 0).status == osOK) && (i > -1);
+					--i){
+					osDelay(delay);
+					pwmVal = -sinCtl[0]*sinVals[i] + sinCtl[1];
+					if(pwmVal > 0)
+					{
+						LeftMotor.currPWM = RightMotor.currPWM = pwmVal;
+						if(LeftMotor.Dir == BackwardAction)
+						{
+							LeftMotor.Dir = ForwardAction;
+							RightMotor.Dir = ForwardAction;
+						}
+					} else
+					{
+						LeftMotor.currPWM = RightMotor.currPWM = -pwmVal;
+						if(LeftMotor.Dir == ForwardAction)
+						{
+						   LeftMotor.Dir = BackwardAction;
+						   RightMotor.Dir = BackwardAction;
+						}
+					}
+					SetMotor(&RightMotor);
+					SetMotor(&LeftMotor);
+					strcpy(message, " PWM: ");
+					itoa(LeftMotor.currPWM, msg2, 10);
+					strcat(message, msg2);
+					//strcat(message, "\n\r");
+					LOG_MSG(message);
+				}
+	        */}
+	        LOG_MSG("\n\r");
+	        // stop motors
+	        LeftMotor.currPWM = 0;
+	        RightMotor.currPWM = 0;
+	        SetMotor(&RightMotor);
+	        SetMotor(&LeftMotor);
+	    }
+}
 /**
   * @brief  Tx Transfer completed callback
   * @param  UartHandle: UART handle.
