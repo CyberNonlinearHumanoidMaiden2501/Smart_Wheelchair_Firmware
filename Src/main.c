@@ -1091,7 +1091,7 @@ void ReadSensorsTask(const void * unused)
 //		osMessagePut(PrintMsgBox, PrintLeftCounter, 0);
 //		osMessagePut(PrintMsgBox, PrintCounters, 0);
 //		osMessagePut(PrintMsgBox, PrintDiffs, 0);
-//		osMessagePut(PrintMsgBox, SendPacket, 0);
+		osMessagePut(PrintMsgBox, SendPacket, 0);
 
 	}
 }
@@ -1166,11 +1166,11 @@ void SinPilotTask(const void * unused)
 	        osSignalWait(THREAD_ARM, osWaitForever);   // wait for trigger flag
 	        //delay = 1;//(sinCtl[2] >= 33) ? 1 : 1.0/(sinCtl[2]/31.0);
 	        samples = 10 /(sinCtl[2]*.01) + 1;
-	        strcpy(message, " Samples: ");
-			itoa(samples, msg2, 10);
-			strcat(message, msg2);
+//	        strcpy(message, " Samples: ");
+//			itoa(samples, msg2, 10);
+//			strcat(message, msg2);
 			//strcat(message, "\n\r");
-			LOG_MSG(message);
+//			LOG_MSG(message);
 	        // stop motors
 	        //LeftMotor.currPWM = 0;
 	        //RightMotor.currPWM = 0;
@@ -1208,14 +1208,14 @@ void SinPilotTask(const void * unused)
 
 					SetMotor(&RightMotor);
 					SetMotor(&LeftMotor);
-					strcpy(message, " ");
-					itoa(pwmVal, msg2, 10);
-					strcat(message, msg2);
+//					strcpy(message, " ");
+//					itoa(pwmVal, msg2, 10);
+//					strcat(message, msg2);
 					//strcat(message, "\n\r");
-					LOG_MSG(message);
+//					LOG_MSG(message);
 
 				}
-	        	LOG_MSG("\n\r");
+//	        	LOG_MSG("\n\r");
 				/*for(int i = 15;
 					(osSignalWait(THREAD_KILL, 0).status == osOK) && (i > -1);
 					--i){
@@ -1247,7 +1247,7 @@ void SinPilotTask(const void * unused)
 					LOG_MSG(message);
 				}
 	        */}
-	        LOG_MSG("\n\r");
+//	        LOG_MSG("\n\r");
 	        // stop motors
 	        LeftMotor.currPWM = 0;
 	        RightMotor.currPWM = 0;
