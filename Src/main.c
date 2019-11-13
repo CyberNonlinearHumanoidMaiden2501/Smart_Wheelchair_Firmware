@@ -749,14 +749,14 @@ void ReceiveTask(const void * unused)
             	sinCtl[1] = RxBuffer[2];
             	sinCtl[2] = RxBuffer[3];
             	sinCtl[3] = RxBuffer[4];
-                osSignalSet(SinPilotTaskHandle, THREAD_CLEAR);
-                osSignalSet(SinPilotTaskHandle, THREAD_ARM);
                 break;
   			/*case 'q': // stop
   	            //osSignalSet(RampPilotTaskHandle, THREAD_CLEAR);
   	            osSignalSet(RampPilotTaskHandle, THREAD_KILL);
   	            //osSignalSet(SinPilotTaskHandle, THREAD_CLEAR);
   	            osSignalSet(SinPilotTaskHandle, THREAD_KILL);
+            	break;
+  			case 'q': // stop
   				osMessagePut(DriveMsgBox, StopAction, 0);
 //  				osMessagePut(PrintMsgBox, StopPrint, 0);
   				break;  */
