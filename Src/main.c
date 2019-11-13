@@ -745,17 +745,21 @@ void ReceiveTask(const void * unused)
                 osSignalSet(RampPilotTaskHandle, THREAD_ARM);
             break;
             case 'y': // auto run
-                osSignalSet(SinPilotTaskHandle, THREAD_CLEAR);
-                osSignalSet(SinPilotTaskHandle, THREAD_ARM);
             	sinCtl[0] = RxBuffer[1];
             	sinCtl[1] = RxBuffer[2];
             	sinCtl[2] = RxBuffer[3];
             	sinCtl[3] = RxBuffer[4];
-
-  			case 'q': // stop
+                osSignalSet(SinPilotTaskHandle, THREAD_CLEAR);
+                osSignalSet(SinPilotTaskHandle, THREAD_ARM);
+                break;
+  			/*case 'q': // stop
+  	            //osSignalSet(RampPilotTaskHandle, THREAD_CLEAR);
+  	            osSignalSet(RampPilotTaskHandle, THREAD_KILL);
+  	            //osSignalSet(SinPilotTaskHandle, THREAD_CLEAR);
+  	            osSignalSet(SinPilotTaskHandle, THREAD_KILL);
   				osMessagePut(DriveMsgBox, StopAction, 0);
 //  				osMessagePut(PrintMsgBox, StopPrint, 0);
-  				break;
+  				break;  */
   			case 'r': // print stats
   		  	osMessagePut(PrintMsgBox, PWMstats, 0);
   		  	break;
@@ -976,10 +980,6 @@ void DriveTask(const void * unused)
 		{
             // Set kill flag and clear arm flag for RampPilotTask
             // setting THREAD_CLEAR may do nothing #debug
-            osSignalSet(RampPilotTaskHandle, THREAD_CLEAR);
-            osSignalSet(RampPilotTaskHandle, THREAD_KILL);
-            osSignalSet(SinPilotTaskHandle, THREAD_CLEAR);
-            osSignalSet(SinPilotTaskHandle, THREAD_KILL);
 			drive_event = os_event.value.v;
 
 			switch(drive_event) //JMS
