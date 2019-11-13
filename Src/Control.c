@@ -3,7 +3,7 @@
 //
 #include "Control.h"
 #include <stdlib.h>
-ControllerInt * CreateControllerInt(const int * num, const int * denom, const int nSize, const int dSize)
+ControllerInt * CreateControllerInt(const int * num, const int * denom, const int nSize, const int dSize, const int maxC)
 {
 
     //allocate space for the controller struct
@@ -40,7 +40,7 @@ ControllerInt * CreateControllerInt(const int * num, const int * denom, const in
     return controller;
 }
 
-ControllerFloat * CreateControllerFloat(const float * num, const float * denom, const int nSize, const int dSize)
+ControllerFloat * CreateControllerFloat(const float * num, const float * denom, const int nSize, const int dSize, const int maxC)
 {
     ControllerFloat * controller = malloc(sizeof(ControllerFloat));
     controller->numOfLoops = 0;
@@ -75,9 +75,10 @@ ControllerFloat * CreateControllerFloat(const float * num, const float * denom, 
     return controller;
 }
 
-double CalcOutputInt(ControllerInt * controller, int input)
+float CalcOutputInt(ControllerInt * controller, int input)
 {
-    double Output = 0;
+    float Output = 0;
+    float diff;
   //  int currNum;
    // int currDenom;
     //int currInput;
@@ -106,6 +107,12 @@ double CalcOutputInt(ControllerInt * controller, int input)
             if(i == controller->denomSize - 1)
             {
                 Output /= *(controller->denom + i);
+                if(controller->maxChange > 0)
+                {
+                	diff = Output - *(controller->outputMem + i - 2);
+                    if(abs(diff) > controller->maxChange)
+                    	Output = (diff > 0)? Output + controller->maxChange : Output - controller->maxChange;
+                }
                 *(controller->outputMem + i - 1) = Output;
             }
             else
@@ -124,6 +131,7 @@ double CalcOutputInt(ControllerInt * controller, int input)
 float CalcOutputFloat(ControllerFloat * controller, float input)
 {
     double Output = 0;
+    float diff;
     //float currNum;
     //float currDenom;
     //float currInput;
@@ -152,6 +160,12 @@ float CalcOutputFloat(ControllerFloat * controller, float input)
             if(i == controller->denomSize - 1)
             {
                 Output /= *(controller->denom + i);
+                if(controller->maxChange > 0)
+                {
+                	diff = Output - *(controller->outputMem + i - 2);
+                    if(abs(diff) > controller->maxChange)
+                    	Output = (diff > 0)? Output + controller->maxChange : Output - controller->maxChange;
+                }
                 *(controller->outputMem + i - 1) = Output;
             }
             else

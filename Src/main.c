@@ -29,6 +29,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include "encoder_driver.h"
+#include "Control.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -48,7 +49,8 @@ typedef enum {
 	ForwardAction,
 	LeftAction,
 	RightAction,
-	StopAction
+	StopAction,
+	FeedBackAction
 } DriveEnum;
 
 typedef enum {
@@ -159,6 +161,16 @@ struct Motor RightMotor;
 
 struct CounterStruct counter_left, counter_right;
 uint8_t sinCtl[4]; //amplitude, offset, frequency, number of periods
+ControllerInt * leftIntController;
+ControllerInt * rightIntController;
+ControllerFloat * leftFloatController;
+ControllerFloat * rightFloatController;
+float leftTarget;
+float rightTarget;
+float leftCurr;
+float rightCurr;
+int leftTemp;
+int rightTemp;
 
 /* USER CODE END PV */
 
@@ -1009,11 +1021,25 @@ void DriveTask(const void * unused)
     		//decelerate(&RightMotor, ACCELERATION);
 				break;
 			case StopAction:
-    		LeftMotor.currPWM = 0;
-    		RightMotor.currPWM = 0;
-    		LeftMotor.Dir = ForwardAction;
-    		RightMotor.Dir = ForwardAction;
+				LeftMotor.currPWM = 0;
+    			RightMotor.currPWM = 0;
+    			LeftMotor.Dir = ForwardAction;
+    			RightMotor.Dir = ForwardAction;
 				break;
+			case FeedBackAction:
+				leftTemp = (int)CalcOutputFloat(leftFloatController, leftTarget - leftCurr);
+				rightTemp = (int)CalcOutputFloat(rightFloatController, rightTarget - rightCurr);
+
+				LeftMotor.Dir = (leftTemp >= 0)? ForwardAction: BackwardAction;
+				if(abs(leftTemp) > 160) leftTemp = 160;
+
+				RightMotor.Dir = (rightTemp >= 0)? ForwardAction: BackwardAction;
+				if(abs(rightTemp) > 160) rightTemp = 160;
+
+				LeftMotor.currPWM = leftTemp;
+				RightMotor.currPWM = rightTemp;
+				break;
+
 			default:
 				break;
 			} // end switch
