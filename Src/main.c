@@ -645,7 +645,7 @@ static void MX_GPIO_Init(void)
   __HAL_RCC_GPIOB_CLK_ENABLE();
 
   /*Configure GPIO pin Output Level */
-  HAL_GPIO_WritePin(GPIOA, DEBUG_BIT_Pin|RIGHT_CNT_CS_N_Pin, GPIO_PIN_RESET);
+  HAL_GPIO_WritePin(GPIOA, DEBUG_BIT0_Pin|DEBUG_BIT_Pin|RIGHT_CNT_CS_N_Pin, GPIO_PIN_RESET);
 
   /*Configure GPIO pin Output Level */
   HAL_GPIO_WritePin(GPIOB, MOTOR_CTRL_DIR_RIGHT_Pin|MOTOR_CTRL_DIR_LEFT_Pin, GPIO_PIN_SET);
@@ -653,8 +653,8 @@ static void MX_GPIO_Init(void)
   /*Configure GPIO pin Output Level */
   HAL_GPIO_WritePin(LEFT_CNT_CS_N_GPIO_Port, LEFT_CNT_CS_N_Pin, GPIO_PIN_RESET);
 
-  /*Configure GPIO pins : DEBUG_BIT_Pin RIGHT_CNT_CS_N_Pin */
-  GPIO_InitStruct.Pin = DEBUG_BIT_Pin|RIGHT_CNT_CS_N_Pin;
+  /*Configure GPIO pins : DEBUG_BIT0_Pin DEBUG_BIT_Pin RIGHT_CNT_CS_N_Pin */
+  GPIO_InitStruct.Pin = DEBUG_BIT0_Pin|DEBUG_BIT_Pin|RIGHT_CNT_CS_N_Pin;
   GPIO_InitStruct.Mode = GPIO_MODE_OUTPUT_PP;
   GPIO_InitStruct.Pull = GPIO_NOPULL;
   GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_LOW;

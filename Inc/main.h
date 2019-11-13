@@ -60,6 +60,8 @@ void Error_Handler(void);
 /* USER CODE END EFP */
 
 /* Private defines -----------------------------------------------------------*/
+#define DEBUG_BIT0_Pin GPIO_PIN_1
+#define DEBUG_BIT0_GPIO_Port GPIOA
 #define DEBUG_BIT_Pin GPIO_PIN_3
 #define DEBUG_BIT_GPIO_Port GPIOA
 #define IMU_INT_Pin GPIO_PIN_4
