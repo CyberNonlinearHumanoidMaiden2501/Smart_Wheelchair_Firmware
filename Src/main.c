@@ -1027,6 +1027,7 @@ void DriveTask(const void * unused)
     			RightMotor.Dir = ForwardAction;
 				break;
 			case FeedBackAction:
+				 HAL_GPIO_WritePin(GPIOA, DEBUG_BIT_Pin, GPIO_PIN_SET);
 				leftTemp = (int)CalcOutputFloat(leftFloatController, leftTarget - leftCurr);
 				rightTemp = (int)CalcOutputFloat(rightFloatController, rightTarget - rightCurr);
 
@@ -1038,6 +1039,7 @@ void DriveTask(const void * unused)
 
 				LeftMotor.currPWM = leftTemp;
 				RightMotor.currPWM = rightTemp;
+				HAL_GPIO_WritePin(GPIOA, DEBUG_BIT_Pin, GPIO_PIN_RESET);
 				break;
 
 			default:
@@ -1118,6 +1120,7 @@ void ReadSensorsTask(const void * unused)
 //		osMessagePut(PrintMsgBox, PrintCounters, 0);
 //		osMessagePut(PrintMsgBox, PrintDiffs, 0);
 		osMessagePut(PrintMsgBox, SendPacket, 0);
+		osMessagePut(DriveMsgBox, FeedBackAction, 0);
 
 	}
 }

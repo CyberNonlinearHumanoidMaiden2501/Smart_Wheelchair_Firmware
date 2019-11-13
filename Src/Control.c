@@ -75,7 +75,7 @@ ControllerFloat * CreateControllerFloat(const float * num, const float * denom, 
     return controller;
 }
 
-float CalcOutputInt(ControllerInt * controller, int input)
+float CalcOutputInt(ControllerInt * controller, float input)
 {
     float Output = 0;
     float diff;
