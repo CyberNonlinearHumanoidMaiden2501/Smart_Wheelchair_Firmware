@@ -171,6 +171,8 @@ float leftCurr;
 float rightCurr;
 int leftTemp;
 int rightTemp;
+//need a variable to tell us to use the controller?
+//Also... the controller won't stop automatically atm.. due to the maxChange limit. I believe it's fixed.
 
 /* USER CODE END PV */
 
@@ -762,6 +764,10 @@ void ReceiveTask(const void * unused)
             	sinCtl[2] = RxBuffer[3];
             	sinCtl[3] = RxBuffer[4];
                 break;
+            case 'c': //controller control|direction|leftvelocity (cm/s) | rightvelocity (cm/s) . . .
+            	leftTarget = (RxBuffer & 2) ? RxBuffer[2] : -RxBuffer[2];
+            	rightTarget = (RxBuffer & 1) ? RxBuffer[3] : -RxBuffer[3];
+            	break;
   			/*case 'q': // stop
   	            //osSignalSet(RampPilotTaskHandle, THREAD_CLEAR);
   	            osSignalSet(RampPilotTaskHandle, THREAD_KILL);
@@ -1028,6 +1034,10 @@ void DriveTask(const void * unused)
 				break;
 			case FeedBackAction:
 				 HAL_GPIO_WritePin(GPIOA, DEBUG_BIT_Pin, GPIO_PIN_SET);
+				 CalcEncDiff(&LeftMotor);
+				 CalcEncDiff(&RightMotor);
+				 leftCurr = ((LeftMotor.CountDiff*((3.14159*0.24892)/(600*18)))/0.01)*100;
+				 rightCurr = ((RightMotor.CountDiff*((3.14159*0.24892)/(600*18)))/0.01)*100;
 				leftTemp = (int)CalcOutputFloat(leftFloatController, leftTarget - leftCurr);
 				rightTemp = (int)CalcOutputFloat(rightFloatController, rightTarget - rightCurr);
 

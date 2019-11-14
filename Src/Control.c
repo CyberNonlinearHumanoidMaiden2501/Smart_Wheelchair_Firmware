@@ -9,6 +9,7 @@ ControllerInt * CreateControllerInt(const int * num, const int * denom, const in
     //allocate space for the controller struct
     ControllerInt * controller = malloc(sizeof(ControllerInt));
     controller->numOfLoops = 0;
+    controller->maxChange = maxC;
     int loops = (nSize > dSize) ? nSize: dSize;
     //allocate space for the numArray and set size
     controller->numSize = nSize;
@@ -44,6 +45,7 @@ ControllerFloat * CreateControllerFloat(const float * num, const float * denom, 
 {
     ControllerFloat * controller = malloc(sizeof(ControllerFloat));
     controller->numOfLoops = 0;
+    controller->maxChange = maxC;
     int loops = (nSize > dSize) ? nSize: dSize;
     //allocate space for the numArray and set size
     controller->numSize = nSize;
@@ -79,16 +81,16 @@ float CalcOutputInt(ControllerInt * controller, float input)
 {
     float Output = 0;
     float diff;
-  //  int currNum;
-   // int currDenom;
+    //  int currNum;
+    // int currDenom;
     //int currInput;
     //int currOutput;
     for(int i = 0; i < controller->numOfLoops; ++i)
     {
         if( i < controller->numSize)
         {
-          //  currNum = *(controller->num + i);
-          //  currInput = *(controller->inputMem + i);
+            //  currNum = *(controller->num + i);
+            //  currInput = *(controller->inputMem + i);
             if(i == controller->numSize - 1)
             {
                 Output += *(controller->num + i)* input;
@@ -101,17 +103,24 @@ float CalcOutputInt(ControllerInt * controller, float input)
             }
         }
         if(i < controller->denomSize){
-           // currDenom = *(controller->denom + i);
-           // currOutput = *(controller->outputMem + i);
+            // currDenom = *(controller->denom + i);
+            // currOutput = *(controller->outputMem + i);
 
             if(i == controller->denomSize - 1)
             {
                 Output /= *(controller->denom + i);
                 if(controller->maxChange > 0)
                 {
-                	diff = Output - *(controller->outputMem + i - 2);
+                    diff = Output - *(controller->outputMem + i - 2);
                     if(abs(diff) > controller->maxChange)
-                    	Output = (diff > 0)? Output + controller->maxChange : Output - controller->maxChange;
+                    {
+                        if((diff < 0 && Output < 0) || (diff > 0 && Output > 0))
+                        {
+                            Output = (diff > 0)? *(controller->outputMem + i - 2) + controller->maxChange :
+                                    *(controller->outputMem + i - 2) - controller->maxChange;
+                        }
+                    }
+
                 }
                 *(controller->outputMem + i - 1) = Output;
             }
@@ -154,17 +163,23 @@ float CalcOutputFloat(ControllerFloat * controller, float input)
             }
         }
         if(i < controller->denomSize){
-           // currDenom = *(controller->denom + i);
-           // currOutput = *(controller->outputMem + i);
+            // currDenom = *(controller->denom + i);
+            // currOutput = *(controller->outputMem + i);
 
             if(i == controller->denomSize - 1)
             {
                 Output /= *(controller->denom + i);
                 if(controller->maxChange > 0)
                 {
-                	diff = Output - *(controller->outputMem + i - 2);
+                    diff = Output - *(controller->outputMem + i - 2);
                     if(abs(diff) > controller->maxChange)
-                    	Output = (diff > 0)? Output + controller->maxChange : Output - controller->maxChange;
+                    {
+                        if((diff < 0 && Output < 0) || (diff > 0 && Output > 0))
+                        {
+                            Output = (diff > 0)? *(controller->outputMem + i - 2) + controller->maxChange
+                                    : *(controller->outputMem + i - 2) - controller->maxChange;
+                        }
+                    }
                 }
                 *(controller->outputMem + i - 1) = Output;
             }
