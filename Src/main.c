@@ -161,10 +161,8 @@ struct Motor RightMotor;
 
 struct CounterStruct counter_left, counter_right;
 uint8_t sinCtl[4]; //amplitude, offset, frequency, number of periods
-ControllerInt * leftIntController;
-ControllerInt * rightIntController;
-ControllerFloat * leftFloatController;
-ControllerFloat * rightFloatController;
+ControllerFloat leftFloatController;
+ControllerFloat rightFloatController;
 float leftTarget;
 float rightTarget;
 float leftCurr;
@@ -284,7 +282,7 @@ int main(void)
 
   /* Create the thread(s) */
   /* definition and creation of defaultTask */
-  osThreadDef(defaultTask, StartDefaultTask, osPriorityNormal, 0, 128);
+  osThreadDef(defaultTask, StartDefaultTask, osPriorityNormal, 0, 192);
   defaultTaskHandle = osThreadCreate(osThread(defaultTask), NULL);
 
   /* USER CODE BEGIN RTOS_THREADS */
@@ -296,10 +294,10 @@ int main(void)
   osThreadDef(PrintTaskDef, PrintTask, osPriorityBelowNormal, 0, 330);
   PrintTaskHandle = osThreadCreate(osThread(PrintTaskDef), NULL);
 
-  osThreadDef(DriveTaskDef, DriveTask, osPriorityBelowNormal, 0, 256);
+  osThreadDef(DriveTaskDef, DriveTask, osPriorityBelowNormal, 0, 300);
   DriveTaskHandle = osThreadCreate(osThread(DriveTaskDef), NULL);
 
-  osThreadDef(ReadSensorsTaskDef,  ReadSensorsTask, osPriorityNormal, 0, 256);
+  osThreadDef(ReadSensorsTaskDef,  ReadSensorsTask, osPriorityNormal, 0, 270);
   ReadSensorsTaskHandle = osThreadCreate(osThread(ReadSensorsTaskDef), NULL);
 
   osThreadDef(RampPilotTaskDef,  RampPilotTask, osPriorityBelowNormal, 1, 280);
@@ -765,8 +763,8 @@ void ReceiveTask(const void * unused)
             	sinCtl[3] = RxBuffer[4];
                 break;
             case 'c': //controller control|direction|leftvelocity (cm/s) | rightvelocity (cm/s) . . .
-            	leftTarget = (RxBuffer & 2) ? RxBuffer[2] : -RxBuffer[2];
-            	rightTarget = (RxBuffer & 1) ? RxBuffer[3] : -RxBuffer[3];
+            	leftTarget = (RxBuffer[1] & 2) ? RxBuffer[2] : -RxBuffer[2];
+            	rightTarget = (RxBuffer[1] & 1) ? RxBuffer[3] : -RxBuffer[3];
             	break;
   			/*case 'q': // stop
   	            //osSignalSet(RampPilotTaskHandle, THREAD_CLEAR);
@@ -918,8 +916,8 @@ void PrintTask(const void * unused)
 	 			}
 	 			break;
 	 		case PrintDiffs:
-	 			if ((RightMotor.currCounter != RightMotor.prevCounter) || (LeftMotor.currCounter != LeftMotor.prevCounter))
-	 			{
+//	 			if ((RightMotor.currCounter != RightMotor.prevCounter) || (LeftMotor.currCounter != LeftMotor.prevCounter))
+//	 			{
 		 			CalcEncDiff(&RightMotor);
 		 			CalcEncDiff(&LeftMotor);
 
@@ -929,9 +927,18 @@ void PrintTask(const void * unused)
 	 				strcat(message, "\tLD: ");
 	 				itoa(LeftMotor.CountDiff, msg2, 10);
 	 				strcat(message, msg2);
+//	 				strcat(message, "\n\r");
+
+	 				strcat(message, "\tRPWM: ");
+	 				itoa(RightMotor.currPWM, msg2, 10);
+	 				strcat(message, msg2);
+	 				strcat(message, "\tLPWM: ");
+	 				itoa(LeftMotor.currPWM, msg2, 10);
+	 				strcat(message, msg2);
 	 				strcat(message, "\n\r");
+
 	 				LOG_MSG(message);
-	 			}
+//	 			}
 	 			break;
 	 		case SendPacket: //JMS
 	 			packetnum++;
@@ -1036,16 +1043,18 @@ void DriveTask(const void * unused)
 				 HAL_GPIO_WritePin(GPIOA, DEBUG_BIT_Pin, GPIO_PIN_SET);
 				 CalcEncDiff(&LeftMotor);
 				 CalcEncDiff(&RightMotor);
-				 leftCurr = ((LeftMotor.CountDiff*((3.14159*0.24892)/(600*18)))/0.01)*100;
-				 rightCurr = ((RightMotor.CountDiff*((3.14159*0.24892)/(600*18)))/0.01)*100;
-				leftTemp = (int)CalcOutputFloat(leftFloatController, leftTarget - leftCurr);
-				rightTemp = (int)CalcOutputFloat(rightFloatController, rightTarget - rightCurr);
+				 // Changed the time delta from 10ms (.01) to 100ms (.1) for normal operation
+				 leftCurr = ((LeftMotor.CountDiff*((3.14159*0.24892)/(600*18)))/0.1)*100;
+				 rightCurr = ((RightMotor.CountDiff*((3.14159*0.24892)/(600*18)))/0.1)*100;
+				 // holds PWM for controller
+				leftTemp = (int)CalcOutputFloat(&leftFloatController, leftTarget - leftCurr);
+				rightTemp = (int)CalcOutputFloat(&rightFloatController, rightTarget - rightCurr);
 
 				LeftMotor.Dir = (leftTemp >= 0)? ForwardAction: BackwardAction;
-				if(abs(leftTemp) > 160) leftTemp = 160;
+		//		if(abs(leftTemp) > 160) leftTemp = 160; // Put this in control.c.  I think better??
 
 				RightMotor.Dir = (rightTemp >= 0)? ForwardAction: BackwardAction;
-				if(abs(rightTemp) > 160) rightTemp = 160;
+		//		if(abs(rightTemp) > 160) rightTemp = 160; // Put this in control.c.  I think better??
 
 				LeftMotor.currPWM = leftTemp;
 				RightMotor.currPWM = rightTemp;
@@ -1070,7 +1079,11 @@ void DriveTask(const void * unused)
 void ReadSensorsTask(const void * unused)
 {
 	uint32_t PrevWakeTime;
-	const uint32_t DelayTime = 10; //JMS
+	// Changed to 100ms for normal operation
+	const uint32_t DelayTime = 100; //JMS
+
+	uint32_t enc_value = 0;
+
 
 	// encoder init
 	hspix = &hspi1;
@@ -1128,8 +1141,11 @@ void ReadSensorsTask(const void * unused)
 //		osMessagePut(PrintMsgBox, PrintRightCounter, 0);
 //		osMessagePut(PrintMsgBox, PrintLeftCounter, 0);
 //		osMessagePut(PrintMsgBox, PrintCounters, 0);
-//		osMessagePut(PrintMsgBox, PrintDiffs, 0);
-		osMessagePut(PrintMsgBox, SendPacket, 0);
+
+		// Temporarily sending ASCII packet diffs
+		osMessagePut(PrintMsgBox, PrintDiffs, 0);
+//		osMessagePut(PrintMsgBox, SendPacket, 0);
+
 		osMessagePut(DriveMsgBox, FeedBackAction, 0);
 
 	}
@@ -1654,6 +1670,26 @@ void StartDefaultTask(void const * argument)
 
 	HAL_TIM_PWM_Start(&htim1, TIM_CHANNEL_2);
 	HAL_TIM_PWM_Start(&htim1, TIM_CHANNEL_3);
+
+	// Put config
+	leftFloatController.num[0] = -4.447; ; // numerator coefficient.  I think lower index is for further back in time
+	leftFloatController.num[1] = 4.785;
+	leftFloatController.denom[0] = -1;
+	leftFloatController.denom[1] = 1;
+	leftFloatController.numSize = 2;
+	leftFloatController.denomSize = 2;
+	leftFloatController.numOfLoops = 2;
+	leftFloatController.maxChange = 0;
+
+	rightFloatController.num[0] = -4.447; ;
+	rightFloatController.num[1] = 4.785;
+	rightFloatController.denom[0] = -1;
+	rightFloatController.denom[1] = 1;
+	rightFloatController.numSize = 2;
+	rightFloatController.denomSize = 2;
+	rightFloatController.numOfLoops = 2;
+	rightFloatController.maxChange = 0;
+
 
 //	osMessagePut(PrintMsgBox, SysStart, 0);
 

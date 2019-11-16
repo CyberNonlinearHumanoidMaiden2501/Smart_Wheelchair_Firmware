@@ -16,14 +16,18 @@ typedef struct ControllerInt {
 } ControllerInt;
 
 typedef struct ControllerFloat {
-    float * num;
-    float * denom;
-    float * inputMem;
-    float * outputMem;
-    int numSize;
-    int denomSize;
+    float num[2]; // numerator coefficient.
+    float denom[2]; // denominator coefficient
+    float inputMem[2];
+    int outputMem[2];
+    int numSize; // order for numerator
+    int denomSize; // order for denominator
     int numOfLoops;
+
+    // can set how much controller can change magnitide every sensor read
+    // value of 0 is no limit
     int maxChange;
+    // should also have a decelerate
 } ControllerFloat;
 
 ControllerInt * CreateControllerInt(const int * num, const int * denom, const int nSize, const int dSize, const int maxC);

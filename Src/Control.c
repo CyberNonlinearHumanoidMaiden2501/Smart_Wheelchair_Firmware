@@ -43,7 +43,11 @@ ControllerInt * CreateControllerInt(const int * num, const int * denom, const in
 
 ControllerFloat * CreateControllerFloat(const float * num, const float * denom, const int nSize, const int dSize, const int maxC)
 {
+	/*
+	// pvPortMalloc seems to work better when I tested, but changing them all still did not work completely
     ControllerFloat * controller = malloc(sizeof(ControllerFloat));
+    if (controller == NULL)
+    	return NULL;
     controller->numOfLoops = 0;
     controller->maxChange = maxC;
     int loops = (nSize > dSize) ? nSize: dSize;
@@ -75,6 +79,7 @@ ControllerFloat * CreateControllerFloat(const float * num, const float * denom, 
 
 
     return controller;
+    */
 }
 
 float CalcOutputInt(ControllerInt * controller, float input)
@@ -181,7 +186,8 @@ float CalcOutputFloat(ControllerFloat * controller, float input)
                         }
                     }
                 }
-                *(controller->outputMem + i - 1) = Output;
+                if(Output > 160) Output = 160;
+                *(controller->outputMem + i - 1) = (int)Output;
             }
             else
             {
