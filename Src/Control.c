@@ -176,17 +176,20 @@ float CalcOutputFloat(ControllerFloat * controller, float input)
                 Output /= *(controller->denom + i);
                 if(controller->maxChange > 0)
                 {
-                    diff = Output - *(controller->outputMem + i - 2);
+                    diff = Output - *(controller->outputMem + i - 1);
                     if(abs(diff) > controller->maxChange)
                     {
                         if((diff < 0 && Output < 0) || (diff > 0 && Output > 0))
                         {
-                            Output = (diff > 0)? *(controller->outputMem + i - 2) + controller->maxChange
-                                    : *(controller->outputMem + i - 2) - controller->maxChange;
+                            Output = (diff > 0)? *(controller->outputMem + i - 1) + controller->maxChange
+                                    : *(controller->outputMem + i - 1) - controller->maxChange;
                         }
                     }
                 }
-                if(Output > 160) Output = 160;
+//                if(Output > 160) Output = 160;
+//                if(Output < -160) Output = -160;
+                if(Output > 90) Output = 90;
+                if(Output < -90) Output = -90;
                 *(controller->outputMem + i - 1) = (int)Output;
             }
             else
@@ -197,6 +200,11 @@ float CalcOutputFloat(ControllerFloat * controller, float input)
         }
 
     }
+//    if(Output > 160) Output = 160;
+//    if(Output < -160) Output = -160;
+    // limit for initial runs
+//    if(Output > 90) Output = 90;
+//    if(Output < -90) Output = -90;
 
     return Output;
 }
