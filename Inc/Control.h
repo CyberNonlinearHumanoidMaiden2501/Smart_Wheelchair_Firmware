@@ -5,33 +5,31 @@
 #ifndef UNTITLED_CONTROL_H
 #define UNTITLED_CONTROL_H
 typedef struct ControllerInt {
-    int * num;
-    int * denom;
-    int * inputMem;
-    int * outputMem;
+    int num[8];
+    int denom[8];
+    int inputMem[7];
+    int outputMem[7];
     int numSize;
     int denomSize;
     int numOfLoops;
     int maxChange;
+    int maxValue;
 } ControllerInt;
 
 typedef struct ControllerFloat {
-    float num[2]; // numerator coefficient.
-    float denom[2]; // denominator coefficient
-    float inputMem[2];
-    int outputMem[2];
-    int numSize; // order for numerator
-    int denomSize; // order for denominator
+    float num[8];
+    float denom[8];
+    float inputMem[7];
+    float outputMem[7];
+    int numSize;
+    int denomSize;
     int numOfLoops;
-
-    // can set how much controller can change magnitide every sensor read
-    // value of 0 is no limit
     int maxChange;
-    // should also have a decelerate
+    int maxValue;
 } ControllerFloat;
 
-ControllerInt * CreateControllerInt(const int * num, const int * denom, const int nSize, const int dSize, const int maxC);
-ControllerFloat * CreateControllerFloat(const float * num, const float * denom, const int nSize, const int dSize, const int maxC);
+void DefineControllerInt(ControllerInt *, const int * num, const int * denom, int nSize, int dSize, const int maxC, const int maxV);
+void DefineControllerFloat(ControllerFloat *, const float * num, const float * denom, int nSize, int dSize, const int maxC, const int maxV);
 float CalcOutputInt(ControllerInt *, const float input);
 float CalcOutputFloat(ControllerFloat *, const float input);
 #endif //UNTITLED_CONTROL_H

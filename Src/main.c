@@ -1051,6 +1051,8 @@ void DriveTask(const void * unused)
 				LeftMotor.currPWM = (uint8_t) abs(leftTemp);
 				RightMotor.currPWM = (uint8_t) abs(rightTemp);
 				HAL_GPIO_WritePin(GPIOA, DEBUG_BIT_Pin, GPIO_PIN_RESET);
+
+//				osMessagePut(PrintMsgBox, SendPacket, 0);
 				break;
 
 			default:
@@ -1139,8 +1141,8 @@ void ReadSensorsTask(const void * unused)
 //		osMessagePut(PrintMsgBox, PrintCounters, 0);
 
 		// Temporarily sending ASCII packet diffs
-//		osMessagePut(PrintMsgBox, PrintDiffs, 0);
-		osMessagePut(PrintMsgBox, SendPacket, 0);
+		osMessagePut(PrintMsgBox, PrintDiffs, 0);
+//		osMessagePut(PrintMsgBox, SendPacket, 0);
 
 		osMessagePut(DriveMsgBox, FeedBackAction, 0);
 
@@ -1667,7 +1669,11 @@ void StartDefaultTask(void const * argument)
 	HAL_TIM_PWM_Start(&htim1, TIM_CHANNEL_3);
 
 	// Put config
-	leftFloatController.num[0] = -4.447; ; // numerator coefficient.  I think lower index is for further back in time
+	float num[2] = {4.785, -4.447};
+	float denom[2] = {1, -1};
+	DefineControllerFloat(&leftFloatController, num, denom , 2, 2, 5, 90);
+	DefineControllerFloat(&rightFloatController, num, denom, 2, 2, 5, 90);
+	/*leftFloatController.num[0] = -4.447; ; // numerator coefficient.  I think lower index is for further back in time
 	leftFloatController.num[1] = 4.785;
 	leftFloatController.denom[0] = -1;
 	leftFloatController.denom[1] = 1;
@@ -1683,7 +1689,7 @@ void StartDefaultTask(void const * argument)
 	rightFloatController.numSize = 2;
 	rightFloatController.denomSize = 2;
 	rightFloatController.numOfLoops = 2;
-	rightFloatController.maxChange = 5;
+	rightFloatController.maxChange = 5; */
 
 
 //	osMessagePut(PrintMsgBox, SysStart, 0);

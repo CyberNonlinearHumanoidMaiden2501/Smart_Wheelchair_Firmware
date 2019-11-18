@@ -3,32 +3,37 @@
 //
 #include "Control.h"
 #include <stdlib.h>
-ControllerInt * CreateControllerInt(const int * num, const int * denom, const int nSize, const int dSize, const int maxC)
+#include <math.h>
+void DefineControllerInt(ControllerInt * controller, const int * num, const int * denom, int nSize, int dSize, const int maxC, const int maxV)
 {
 
     //allocate space for the controller struct
-    ControllerInt * controller = malloc(sizeof(ControllerInt));
-    controller->numOfLoops = 0;
+   // ControllerInt * controller = malloc(sizeof(ControllerInt));
+//    int nSize = (int)sizeof(num)/sizeof(num[0]);
+ //   int dSize = (int)sizeof(denom)/sizeof(denom[0]);
+    //controller->numOfLoops = 0;
     controller->maxChange = maxC;
-    int loops = (nSize > dSize) ? nSize: dSize;
+    controller->maxValue = maxV;
+
+    controller->numOfLoops = (nSize > dSize) ? nSize: dSize;
     //allocate space for the numArray and set size
     controller->numSize = nSize;
-    controller->num = malloc(sizeof(int)*nSize);
-    if(nSize > controller ->numOfLoops) controller->numOfLoops = nSize;
+    //controller->num = malloc(sizeof(int)*nSize);
+    //if(nSize > controller ->numOfLoops) controller->numOfLoops = nSize;
 
     //allocate space for denomArray and set size
     controller->denomSize = dSize;
-    controller->denom = malloc(sizeof(int)*dSize);
-    if(dSize > controller ->numOfLoops) controller->numOfLoops = dSize;
+    //controller->denom = malloc(sizeof(int)*dSize);
+    //if(dSize > controller ->numOfLoops) controller->numOfLoops = dSize;
 
     //allocating space for input memory
-    controller->inputMem = malloc(sizeof(int)*nSize - 1);
+    //controller->inputMem = malloc(sizeof(int)*nSize - 1);
 
     //allocating space for output memory
-    controller->outputMem = malloc(sizeof(int)*(dSize - 1));
+   //controller->outputMem = malloc(sizeof(int)*(dSize - 1));
 
     //setting the values for the arrays
-    for(int i = 0; i < loops; ++i)
+    for(int i = 0; i < controller->numOfLoops; ++i)
     {
         if(i < nSize) *(controller->num + i) = *(num + (nSize - 1 - i));
         if(i < nSize - 1) *(controller->inputMem + i) = 0;
@@ -38,37 +43,37 @@ ControllerInt * CreateControllerInt(const int * num, const int * denom, const in
     }
 
 
-    return controller;
+   // return controller;
 }
 
-ControllerFloat * CreateControllerFloat(const float * num, const float * denom, const int nSize, const int dSize, const int maxC)
+void DefineControllerFloat(ControllerFloat * controller, const float * num, const float * denom, int nSize, int dSize, const int maxC, const int maxV)
 {
-	/*
-	// pvPortMalloc seems to work better when I tested, but changing them all still did not work completely
-    ControllerFloat * controller = malloc(sizeof(ControllerFloat));
-    if (controller == NULL)
-    	return NULL;
-    controller->numOfLoops = 0;
+   // ControllerFloat * controller = malloc(sizeof(ControllerFloat));
+  //  controller->numOfLoops = 0;
+    //int nSize = 3;//sizeof(num);//sizeof(num[0]);
+    //int dSize = 4;//sizeof(denom);//sizeof(denom[0]);
     controller->maxChange = maxC;
-    int loops = (nSize > dSize) ? nSize: dSize;
+    controller->maxValue = maxV;
+    controller->numOfLoops = (nSize > dSize) ? nSize: dSize;
+
     //allocate space for the numArray and set size
     controller->numSize = nSize;
-    controller->num = malloc(sizeof(float)*nSize);
-    if(nSize > controller ->numOfLoops) controller->numOfLoops = nSize;
+    //controller->num = malloc(sizeof(float)*nSize);
+    //if(nSize > controller ->numOfLoops) controller->numOfLoops = nSize;
 
     //allocate space for denomArray and set size
     controller->denomSize = dSize;
-    controller->denom = malloc(sizeof(float)*dSize);
-    if(dSize > controller ->numOfLoops) controller->numOfLoops = dSize;
+    //controller->denom = malloc(sizeof(float)*dSize);
+    //if(dSize > controller ->numOfLoops) controller->numOfLoops = dSize;
 
     //allocating space for input memory
-    controller->inputMem = malloc(sizeof(float)*nSize - 1);
+    //controller->inputMem = malloc(sizeof(float)*nSize - 1);
 
     //allocating space for output memory
-    controller->outputMem = malloc(sizeof(float)*(dSize - 1));
+   // controller->outputMem = malloc(sizeof(float)*(dSize - 1));
 
     //setting the values for the arrays
-    for(int i = 0; i < loops; ++i)
+    for(int i = 0; i < controller->numOfLoops; ++i)
     {
         if(i < nSize) *(controller->num + i) = *(num + (nSize - 1 - i));
         if(i < nSize - 1) *(controller->inputMem + i) = 0;
@@ -78,8 +83,7 @@ ControllerFloat * CreateControllerFloat(const float * num, const float * denom, 
     }
 
 
-    return controller;
-    */
+    //return controller;
 }
 
 float CalcOutputInt(ControllerInt * controller, float input)
@@ -114,20 +118,6 @@ float CalcOutputInt(ControllerInt * controller, float input)
             if(i == controller->denomSize - 1)
             {
                 Output /= *(controller->denom + i);
-                if(controller->maxChange > 0)
-                {
-                    diff = Output - *(controller->outputMem + i - 2);
-                    if(abs(diff) > controller->maxChange)
-                    {
-                        if((diff < 0 && Output < 0) || (diff > 0 && Output > 0))
-                        {
-                            Output = (diff > 0)? *(controller->outputMem + i - 2) + controller->maxChange :
-                                    *(controller->outputMem + i - 2) - controller->maxChange;
-                        }
-                    }
-
-                }
-                *(controller->outputMem + i - 1) = Output;
             }
             else
             {
@@ -137,14 +127,32 @@ float CalcOutputInt(ControllerInt * controller, float input)
         }
 
     }
+    if(controller->maxChange > 0)
+    {
+        if(controller-> denomSize > 1)
+        {
+            diff = Output - *(controller->outputMem + controller->denomSize - 2);
+            if(fabsf(diff) > controller->maxChange)
+            {
+             //   if((diff < 0 && Output < 0) || (diff > 0 && Output > 0))
+             //   {
+                    Output = (diff > 0)? *(controller->outputMem + controller->denomSize - 2) + controller->maxChange
+                                       : *(controller->outputMem + controller->denomSize - 2) - controller->maxChange;
+              //  }
+            }
+        }
 
-
+    }
+    if(fabsf(Output) > controller->maxValue && controller->maxValue > 0)
+        Output = (Output > 0) ? controller->maxValue:-controller->maxValue;
+    if(controller->denomSize > 1)
+        *(controller->outputMem + controller->denomSize - 2) = (int)Output;
     return Output;
 }
 
 float CalcOutputFloat(ControllerFloat * controller, float input)
 {
-    double Output = 0;
+    float Output = 0;
     float diff;
     //float currNum;
     //float currDenom;
@@ -174,23 +182,6 @@ float CalcOutputFloat(ControllerFloat * controller, float input)
             if(i == controller->denomSize - 1)
             {
                 Output /= *(controller->denom + i);
-                if(controller->maxChange > 0)
-                {
-                    diff = Output - *(controller->outputMem + i - 1);
-                    if(abs(diff) > controller->maxChange)
-                    {
-                        if((diff < 0 && Output < 0) || (diff > 0 && Output > 0))
-                        {
-                            Output = (diff > 0)? *(controller->outputMem + i - 1) + controller->maxChange
-                                    : *(controller->outputMem + i - 1) - controller->maxChange;
-                        }
-                    }
-                }
-//                if(Output > 160) Output = 160;
-//                if(Output < -160) Output = -160;
-                if(Output > 90) Output = 90;
-                if(Output < -90) Output = -90;
-                *(controller->outputMem + i - 1) = (int)Output;
             }
             else
             {
@@ -200,11 +191,25 @@ float CalcOutputFloat(ControllerFloat * controller, float input)
         }
 
     }
-//    if(Output > 160) Output = 160;
-//    if(Output < -160) Output = -160;
-    // limit for initial runs
-//    if(Output > 90) Output = 90;
-//    if(Output < -90) Output = -90;
+    if(controller->maxChange > 0)
+    {
+        if(controller-> denomSize > 1)
+        {
+            diff = Output - *(controller->outputMem + controller->denomSize - 2);
+            if(fabsf(diff) > controller->maxChange)
+            {
+             //   if((diff < 0 && Output < 0) || (diff > 0 && Output > 0))
+            //    {
+                    Output = (diff > 0)? *(controller->outputMem + controller->denomSize - 2) + controller->maxChange
+                                       : *(controller->outputMem + controller->denomSize - 2) - controller->maxChange;
+              //  }
+            }
+        }
 
+    }
+    if(fabsf(Output) > controller->maxValue && controller->maxValue > 0)
+        Output = (Output > 0) ? controller->maxValue:-controller->maxValue;
+    if(controller->denomSize > 1)
+        *(controller->outputMem + controller->denomSize - 2) = (int)Output;
     return Output;
 }
