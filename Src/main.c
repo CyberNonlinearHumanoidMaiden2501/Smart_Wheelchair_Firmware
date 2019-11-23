@@ -30,6 +30,7 @@
 #include <stdlib.h>
 #include "encoder_driver.h"
 #include "Control.h"
+#include "bno055_support.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -65,6 +66,7 @@ typedef enum {
 	PrintCounters,
 	SendPacket,
 	PrintDiffs,
+	PrintIMU,
 	LeftCarryInt,
 	RightCarryInt,
 	LeftBorrowInt,
@@ -116,6 +118,9 @@ struct Motor {
 #define RAMPSTEPDELAY 50     // number of msec per step of discrete ramp fcn.
 #define RAMPSTEPSIZE 1      // pwm value increase per step of discrete ramp fcn.
 #define RAMPMAX 100
+
+//#define ENABLE_IMU
+
 /* USER CODE END PD */
 
 /* Private macro -------------------------------------------------------------*/
@@ -165,8 +170,12 @@ float leftTarget;
 float rightTarget;
 float leftCurr;
 float rightCurr;
-int leftTemp;
-int rightTemp;
+float leftTemp;
+float rightTemp;
+
+struct bno055_t myBNO;
+struct bno055_euler_float_t eulerData;
+
 
 //need a variable to tell us to use the controller?
 //Also... the controller won't stop automatically atm.. due to the maxChange limit. I believe it's fixed.
@@ -281,7 +290,7 @@ int main(void)
 
   /* Create the thread(s) */
   /* definition and creation of defaultTask */
-  osThreadDef(defaultTask, StartDefaultTask, osPriorityNormal, 0, 192);
+  osThreadDef(defaultTask, StartDefaultTask, osPriorityNormal, 0, 128);
   defaultTaskHandle = osThreadCreate(osThread(defaultTask), NULL);
 
   /* USER CODE BEGIN RTOS_THREADS */
@@ -296,7 +305,7 @@ int main(void)
   osThreadDef(DriveTaskDef, DriveTask, osPriorityBelowNormal, 0, 300);
   DriveTaskHandle = osThreadCreate(osThread(DriveTaskDef), NULL);
 
-  osThreadDef(ReadSensorsTaskDef,  ReadSensorsTask, osPriorityNormal, 0, 270);
+  osThreadDef(ReadSensorsTaskDef,  ReadSensorsTask, osPriorityNormal, 0, 310);
   ReadSensorsTaskHandle = osThreadCreate(osThread(ReadSensorsTaskDef), NULL);
 
 #ifdef DISABLE_tasks
@@ -922,6 +931,10 @@ void PrintTask(const void * unused)
 	 				LOG_MSG(message);
 //	 			}
 	 			break;
+	 		case PrintIMU:
+		 		sprintf((char *)&message,"h %d p %d r %d \r\n",(int)(eulerData.h), (int)(eulerData.p), (int)(eulerData.r));
+	 		    LOG_MSG(message);
+	 		    break;
 	 		case SendPacket: //JMS
 	 			packetnum++;
 	 			CalcEncDiff(&RightMotor);
@@ -1036,11 +1049,11 @@ void DriveTask(const void * unused)
 				 CalcEncDiff(&LeftMotor);
 				 CalcEncDiff(&RightMotor);
 				 // Changed the time delta from 10ms (.01) to 100ms (.1) for normal operation
-				 leftCurr = ((LeftMotor.CountDiff*((3.14159*0.24892)/(600*18)))/0.1)*100;
-				 rightCurr = ((RightMotor.CountDiff*((3.14159*0.24892)/(600*18)))/0.1)*100;
+				 leftCurr = ((LeftMotor.CountDiff*((3.14159*0.24892)/(600*18)))/0.01)*100;
+				 rightCurr = ((RightMotor.CountDiff*((3.14159*0.24892)/(600*18)))/0.01)*100;
 				 // holds PWM for controller
-				leftTemp = (int)CalcOutputFloat(&leftFloatController, leftTarget - leftCurr);
-				rightTemp = (int)CalcOutputFloat(&rightFloatController, rightTarget - rightCurr);
+				leftTemp = CalcOutputFloat(&leftFloatController, leftTarget - leftCurr);
+				rightTemp = CalcOutputFloat(&rightFloatController, rightTarget - rightCurr);
 
 				LeftMotor.Dir = (leftTemp >= 0)? ForwardAction: BackwardAction;
 		//		if(abs(leftTemp) > 160) leftTemp = 160; // Put this in control.c.  I think better??
@@ -1052,7 +1065,10 @@ void DriveTask(const void * unused)
 				RightMotor.currPWM = (uint8_t) abs(rightTemp);
 				HAL_GPIO_WritePin(GPIOA, DEBUG_BIT_Pin, GPIO_PIN_RESET);
 
-//				osMessagePut(PrintMsgBox, SendPacket, 0);
+				// Temporarily sending ASCII packet diffs - moved here since calculations needed for PWM
+				//osMessagePut(PrintMsgBox, PrintDiffs, 0);
+				osMessagePut(PrintMsgBox, SendPacket, 0);
+
 				break;
 
 			default:
@@ -1074,7 +1090,7 @@ void ReadSensorsTask(const void * unused)
 {
 	uint32_t PrevWakeTime;
 	// Changed to 100ms for normal operation
-	const uint32_t DelayTime = 100; //JMS
+	const uint32_t DelayTime = 10; //JMS
 
 	uint32_t enc_value = 0;
 
@@ -1110,6 +1126,16 @@ void ReadSensorsTask(const void * unused)
 	counter_right.counter_value = 0;
 	encoder_init(&counter_right);
 
+	// Configure IMU
+	i2c_imu = &hi2c3;
+	myBNO.bus_read = BNO055_I2C_bus_read;
+	myBNO.bus_write = BNO055_I2C_bus_write;
+	myBNO.delay_msec = osDelay;
+	myBNO.dev_addr = BNO055_I2C_ADDR1;
+	osDelay(1000);
+	bno055_init(&myBNO);
+	bno055_set_operation_mode(BNO055_OPERATION_MODE_NDOF);
+
 	PrevWakeTime = osKernelSysTick();
 
 	for (;;)
@@ -1140,10 +1166,10 @@ void ReadSensorsTask(const void * unused)
 //		osMessagePut(PrintMsgBox, PrintLeftCounter, 0);
 //		osMessagePut(PrintMsgBox, PrintCounters, 0);
 
-		// Temporarily sending ASCII packet diffs
-		osMessagePut(PrintMsgBox, PrintDiffs, 0);
-//		osMessagePut(PrintMsgBox, SendPacket, 0);
-
+#ifdef ENABLE_IMU
+		bno055_convert_float_euler_hpr_deg(&eulerData);
+		osMessagePut(PrintMsgBox, PrintIMU, 0);
+#endif
 		osMessagePut(DriveMsgBox, FeedBackAction, 0);
 
 	}
@@ -1669,27 +1695,31 @@ void StartDefaultTask(void const * argument)
 	HAL_TIM_PWM_Start(&htim1, TIM_CHANNEL_3);
 
 	// Put config
-	float num[2] = {4.785, -4.447};
+	float num[2] = {0.0255, -.0074};
 	float denom[2] = {1, -1};
-	DefineControllerFloat(&leftFloatController, num, denom , 2, 2, 5, 90);
-	DefineControllerFloat(&rightFloatController, num, denom, 2, 2, 5, 90);
-	/*leftFloatController.num[0] = -4.447; ; // numerator coefficient.  I think lower index is for further back in time
-	leftFloatController.num[1] = 4.785;
+	DefineControllerFloat(&leftFloatController, num, denom , 2, 2, 20, 90);
+	DefineControllerFloat(&rightFloatController, num, denom, 2, 2, 20, 90);
+	/*leftFloatController.num[0] = -.0074; ; // numerator coefficient.  lower index is for further back in time
+	leftFloatController.num[1] = 0.0255;   // This set is for the 10ms sampling time
+//	leftFloatController.num[0] = 0.1551; ; // numerator coefficient.  lower index is for further back in time
+//	leftFloatController.num[1] = 0.02548;  // This set is for the 100ms sampling time
 	leftFloatController.denom[0] = -1;
 	leftFloatController.denom[1] = 1;
 	leftFloatController.numSize = 2;
 	leftFloatController.denomSize = 2;
 	leftFloatController.numOfLoops = 2;
-	leftFloatController.maxChange = 5;
+	leftFloatController.maxChange = 20;
 
-	rightFloatController.num[0] = -4.447; ;
-	rightFloatController.num[1] = 4.785;
+	rightFloatController.num[0] = -.0074; ;
+	rightFloatController.num[1] = 0.0255;
+//	rightFloatController.num[0] = 0.1551; ;
+//	rightFloatController.num[1] = 0.02548;
 	rightFloatController.denom[0] = -1;
 	rightFloatController.denom[1] = 1;
 	rightFloatController.numSize = 2;
 	rightFloatController.denomSize = 2;
 	rightFloatController.numOfLoops = 2;
-	rightFloatController.maxChange = 5; */
+	rightFloatController.maxChange = 20; */
 
 
 //	osMessagePut(PrintMsgBox, SysStart, 0);
