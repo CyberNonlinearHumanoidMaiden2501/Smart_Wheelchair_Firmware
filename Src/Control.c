@@ -210,6 +210,6 @@ float CalcOutputFloat(ControllerFloat * controller, float input)
     if(fabsf(Output) > controller->maxValue && controller->maxValue > 0)
         Output = (Output > 0) ? controller->maxValue:-controller->maxValue;
     if(controller->denomSize > 1)
-        *(controller->outputMem + controller->denomSize - 2) = (int)Output;
+        *(controller->outputMem + controller->denomSize - 2) = Output;
     return Output;
 }
