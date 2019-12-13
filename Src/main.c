@@ -105,6 +105,12 @@ struct Motor {
 	uint8_t currU;
 };
 
+float CurrHeading;
+float RefHeading;
+float integral;
+float prevHeadingError = 0;
+float prevIntegral = 0;
+
 
 /* USER CODE END PTD */
 
@@ -119,7 +125,7 @@ struct Motor {
 #define RAMPSTEPSIZE 1      // pwm value increase per step of discrete ramp fcn.
 #define RAMPMAX 100
 
-//#define ENABLE_IMU
+#define ENABLE_IMU
 
 /* USER CODE END PD */
 
@@ -175,6 +181,8 @@ float rightTemp;
 
 struct bno055_t myBNO;
 struct bno055_euler_float_t eulerData;
+struct bno055_linear_accel_float_t accelData;
+struct bno055_linear_accel_float_t velData;
 
 
 //need a variable to tell us to use the controller?
@@ -213,6 +221,8 @@ void DriveTask(const void * unused);
 void ReadSensorsTask(const void * unused);
 void RampPilotTask(const void * unused);
 void SinPilotTask(const void * unused);
+float FormatAngle(float angle360);
+
 /* USER CODE END PFP */
 
 /* Private user code ---------------------------------------------------------*/
@@ -933,7 +943,20 @@ void PrintTask(const void * unused)
 	 			break;
 	 		case PrintIMU:
 		 		sprintf((char *)&message,"h %d p %d r %d \r\n",(int)(eulerData.h), (int)(eulerData.p), (int)(eulerData.r));
+	 		    //LOG_MSG(message);
+		 		//sprintf((char *)&message,"x %d \ty %d \tz %d \r\n",(int)((accelData.x)*100), (int)((accelData.y)*100), (int)((accelData.z)*100));
+		 		//sprintf((char *)&message,"x %d \ty %d \tz %d \r\n",(int)((accelData.x)*10), (int)((accelData.y)*10), (int)((accelData.z)*10));
 	 		    LOG_MSG(message);
+	 			//velData.x = (accelData.x)*.1+velData.x;
+	 			//velData.y = (accelData.y)*.1+velData.y;
+	 			//velData.z = (accelData.z)*.1+velData.z;
+//		 		sprintf((char *)&message,"x %d \ty %d \tz %d \r\n",(int)((velData.x)*100), (int)((velData.y)*100), (int)((velData.z)*100));
+//	 		    LOG_MSG(message);
+
+	 		//	memcpy(packet,&accelData.x,4);
+	 		//	memcpy(packet+4,&accelData.y,4);
+	 		//	memcpy(packet+8,&accelData.z,4);
+	 		 //   BIN_MSG(packet,12);
 	 		    break;
 	 		case SendPacket: //JMS
 	 			packetnum++;
@@ -950,7 +973,9 @@ void PrintTask(const void * unused)
 	 			packet[6] = LeftMotor.currPWM;
 	 			memcpy(packet+7,&RightMotor.CountDiff,4);
 	 			memcpy(packet+11,&LeftMotor.CountDiff,4);
-	 			BIN_MSG(packet,15);
+	 		    memcpy(packet+15,&eulerData.h,4);
+//	 			BIN_MSG(packet,15);
+	 			BIN_MSG(packet,19);
 				break;
 	 		case LeftCarryInt:
  				LOG_MSG("Left Carry Int\r\n");
@@ -998,6 +1023,8 @@ void DriveTask(const void * unused)
 {
 	osEvent os_event;
 	uint32_t drive_event;
+	float HeadingError;
+	float HeadingAdjust;
 
 	//Setup
   LeftMotor.Location = LeftSide;
@@ -1052,6 +1079,10 @@ void DriveTask(const void * unused)
 				 leftCurr = ((LeftMotor.CountDiff*((3.14159*0.24892)/(600*18)))/0.01)*100;
 				 rightCurr = ((RightMotor.CountDiff*((3.14159*0.24892)/(600*18)))/0.01)*100;
 				 // holds PWM for controller
+
+//				 leftTemp = CalcOutputFloat(&leftFloatController, leftTarget - leftCurr*.95);
+//				rightTemp = CalcOutputFloat(&rightFloatController, rightTarget - rightCurr*.95);
+
 				leftTemp = CalcOutputFloat(&leftFloatController, leftTarget - leftCurr);
 				rightTemp = CalcOutputFloat(&rightFloatController, rightTarget - rightCurr);
 
@@ -1061,8 +1092,27 @@ void DriveTask(const void * unused)
 				RightMotor.Dir = (rightTemp >= 0)? ForwardAction: BackwardAction;
 		//		if(abs(rightTemp) > 160) rightTemp = 160; // Put this in control.c.  I think better??
 
+#define ENABLE_IMU_ADJUST
+#ifdef ENABLE_IMU_ADJUST
+				HeadingError = RefHeading-FormatAngle(eulerData.h);
+
+				integral = ((HeadingError + prevHeadingError)/2)*.01+prevIntegral;
+
+//				HeadingAdjust = .3*HeadingError*leftTemp;
+				HeadingAdjust = 10*HeadingError + 5*integral;
+				if (LeftMotor.Dir == BackwardAction)
+					HeadingAdjust = -1*HeadingAdjust;
+
+				leftTemp = leftTemp + HeadingAdjust;
+				prevHeadingError = HeadingError;
+				prevIntegral = integral;
+
+#endif
+
 				LeftMotor.currPWM = (uint8_t) abs(leftTemp);
 				RightMotor.currPWM = (uint8_t) abs(rightTemp);
+
+
 				HAL_GPIO_WritePin(GPIOA, DEBUG_BIT_Pin, GPIO_PIN_RESET);
 
 				// Temporarily sending ASCII packet diffs - moved here since calculations needed for PWM
@@ -1091,6 +1141,7 @@ void ReadSensorsTask(const void * unused)
 	uint32_t PrevWakeTime;
 	// Changed to 100ms for normal operation
 	const uint32_t DelayTime = 10; //JMS
+	char message[50];
 
 	uint32_t enc_value = 0;
 
@@ -1125,6 +1176,7 @@ void ReadSensorsTask(const void * unused)
 	counter_right.dtr_value = 0;
 	counter_right.counter_value = 0;
 	encoder_init(&counter_right);
+	u8 accel_range_u8;
 
 	// Configure IMU
 	i2c_imu = &hi2c3;
@@ -1133,8 +1185,42 @@ void ReadSensorsTask(const void * unused)
 	myBNO.delay_msec = osDelay;
 	myBNO.dev_addr = BNO055_I2C_ADDR1;
 	osDelay(1000);
+
 	bno055_init(&myBNO);
+	//bno055_set_operation_mode(BNO055_OPERATION_MODE_CONFIG);
+
+	//bno055_get_accel_range(&accel_range_u8);
+	//sprintf((char *)&message,"\r\naccel value: %d\r\n",accel_range_u8);
+	//LOG_MSG(message);
+
+	// Note, can't set this when in NDOF mode.
+	//bno055_set_accel_range((u8)0x0);
+	//bno055_get_accel_range(&accel_range_u8);
+	//sprintf((char *)&message,"new accel value: %d\r\n",accel_range_u8);
+	//LOG_MSG(message);
+	//osDelay(5000);
+
+#ifdef junk
+	bno055_get_accel_range(&accel_range_u8);
+	sprintf((char *)&message,"accel value: %d\r\n",accel_range_u8);
+	LOG_MSG(message);
+
+	bno055_get_accel_range(&accel_range_u8);
+	sprintf((char *)&message,"accel value: %d\r\n",accel_range_u8);
+	LOG_MSG(message);
+	bno055_set_operation_mode(BNO055_OPERATION_MODE_CONFIG);
+	bno055_set_accel_range(0);
+	bno055_get_accel_range(&accel_range_u8);
+	sprintf((char *)&message,"accel value: %d\r\n",accel_range_u8);
+	LOG_MSG(message);
+	osDelay(5000);
+#endif
+
 	bno055_set_operation_mode(BNO055_OPERATION_MODE_NDOF);
+//	bno055_set_operation_mode(BNO055_OPERATION_MODE_AMG);
+
+	bno055_convert_float_euler_hpr_deg(&eulerData);
+	RefHeading = FormatAngle(eulerData.h);
 
 	PrevWakeTime = osKernelSysTick();
 
@@ -1168,8 +1254,12 @@ void ReadSensorsTask(const void * unused)
 
 #ifdef ENABLE_IMU
 		bno055_convert_float_euler_hpr_deg(&eulerData);
-		osMessagePut(PrintMsgBox, PrintIMU, 0);
+		bno055_convert_float_linear_accel_xyz_msq(&accelData);
+//		osMessagePut(PrintMsgBox, PrintIMU, 0);
 #endif
+//		osMessagePut(PrintMsgBox, PrintDiffs, 0);
+//		osMessagePut(PrintMsgBox, SendPacket, 0);
+
 		osMessagePut(DriveMsgBox, FeedBackAction, 0);
 
 	}
@@ -1590,6 +1680,21 @@ uint8_t Vel2PWM(float vel_in)
 
 }
 
+float FormatAngle(float angle360)
+{
+	float angle180;
+
+	if (angle360 > 180)
+	{
+		angle180 = angle360-360;
+	}
+	else
+	{
+		angle180 = angle360;
+	}
+	return(angle180);
+}
+
 #define TICKS_PER_ENCODER_REV 600
 #define GEAR_RATIO 18
 #define WHEEL_RADIUS 0.12446
@@ -1694,11 +1799,42 @@ void StartDefaultTask(void const * argument)
 	HAL_TIM_PWM_Start(&htim1, TIM_CHANNEL_2);
 	HAL_TIM_PWM_Start(&htim1, TIM_CHANNEL_3);
 
-	// Put config
-	float num[2] = {0.0255, -.0074};
+//#define JAKE1
+//#define JAKE2
+
+#define PID_CONSERVATIVE
+//#define LETSOU1
+
+#ifdef PID_CONSERVATIVE
+	// Conservative controller
+ 	float num[2] = {0.0255, -.0074};
 	float denom[2] = {1, -1};
 	DefineControllerFloat(&leftFloatController, num, denom , 2, 2, 20, 90);
 	DefineControllerFloat(&rightFloatController, num, denom, 2, 2, 20, 90);
+#endif
+
+#ifdef LETSOU1 // controller shaky
+	float num[3] = {0.89947, -0.92519, 0.31164};
+	float denom[3] = {1, -1.4584, 0.48222639};
+	DefineControllerFloat(&leftFloatController, num, denom , 3, 3, 20, 90);
+	DefineControllerFloat(&rightFloatController, num, denom, 3, 3, 20, 90);
+#endif
+
+#ifdef JAKE1
+	float num[3] = {1, -0.4726, 0.1905};
+	float denom[2] = {1, -0.9548};
+	DefineControllerFloat(&leftFloatController, num, denom , 3, 2, 1, 90);
+	DefineControllerFloat(&rightFloatController, num, denom, 3, 2, 1, 90);
+#endif
+
+#ifdef JAKE2
+	float num[2] = {0.0101, -0.0098};
+	float denom[3] = {1, -1.995,0.995};
+	DefineControllerFloat(&leftFloatController, num, denom , 2, 3, 20, 90);
+	DefineControllerFloat(&rightFloatController, num, denom, 2, 3, 20, 90);
+#endif
+
+
 	/*leftFloatController.num[0] = -.0074; ; // numerator coefficient.  lower index is for further back in time
 	leftFloatController.num[1] = 0.0255;   // This set is for the 10ms sampling time
 //	leftFloatController.num[0] = 0.1551; ; // numerator coefficient.  lower index is for further back in time
