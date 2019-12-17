@@ -1113,8 +1113,12 @@ void DriveTask(const void * unused)
 
 	//				HeadingAdjust = .3*HeadingError*leftTemp;
 					HeadingAdjust = 10*HeadingError + 5*integral;
-					if (LeftMotor.Dir == BackwardAction)
+//					if (LeftMotor.Dir == BackwardAction)
+//						HeadingAdjust = -1*HeadingAdjust;
+					if (leftTarget < 0)
 						HeadingAdjust = -1*HeadingAdjust;
+
+//					if fabs(HeadingAdjust) > 100
 
 					leftTemp = leftTemp + HeadingAdjust;
 					prevHeadingError = HeadingError;
