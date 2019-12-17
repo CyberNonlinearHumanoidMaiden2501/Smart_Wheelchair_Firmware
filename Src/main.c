@@ -110,7 +110,8 @@ float RefHeading;
 float integral;
 float prevHeadingError = 0;
 float prevIntegral = 0;
-
+uint8_t integration_clear = 1;
+uint8_t imu_correction_enabled = 0;
 
 /* USER CODE END PTD */
 
@@ -786,8 +787,22 @@ void ReceiveTask(const void * unused)
             case 'c': //controller control|direction|leftvelocity (cm/s) | rightvelocity (cm/s) . . .
             	leftTarget = (RxBuffer[1] & 2) ? RxBuffer[2] : -RxBuffer[2];
             	rightTarget = (RxBuffer[1] & 1) ? RxBuffer[3] : -RxBuffer[3];
+      			if ((leftTarget == 0) && (rightTarget == 0))
+      				integration_clear = 1;
+      			else
+      				//integration_clear = 0;
+      				integration_clear = 1;
+
 //				osMessagePut(PrintMsgBox, PrintRxBuff, 0);
 				break;
+            case 'e': //enable IMU
+            	imu_correction_enabled = 1;
+            	RefHeading = FormatAngle(eulerData.h);
+				break;
+            case 'f': //disable IMU
+            	imu_correction_enabled = 0;
+				break;
+
   			/*case 'q': // stop
   	            //osSignalSet(RampPilotTaskHandle, THREAD_CLEAR);
   	            osSignalSet(RampPilotTaskHandle, THREAD_KILL);
@@ -811,6 +826,7 @@ void ReceiveTask(const void * unused)
 //  				BIN_MSG(RxBuffer,RXBUFFERSIZE);
   				break;
   			} // end switch
+
 
 #ifdef RXUART_BIT
   			HAL_GPIO_WritePin(DEBUG_BIT_GPIO_Port, DEBUG_BIT_Pin, GPIO_PIN_RESET);
@@ -1080,34 +1096,44 @@ void DriveTask(const void * unused)
 				 rightCurr = ((RightMotor.CountDiff*((3.14159*0.24892)/(600*18)))/0.01)*100;
 				 // holds PWM for controller
 
-//				 leftTemp = CalcOutputFloat(&leftFloatController, leftTarget - leftCurr*.95);
-//				rightTemp = CalcOutputFloat(&rightFloatController, rightTarget - rightCurr*.95);
+				 leftTemp = CalcOutputFloat(&leftFloatController, leftTarget - leftCurr*.95);
+				rightTemp = CalcOutputFloat(&rightFloatController, rightTarget - rightCurr*.95);
 
-				leftTemp = CalcOutputFloat(&leftFloatController, leftTarget - leftCurr);
-				rightTemp = CalcOutputFloat(&rightFloatController, rightTarget - rightCurr);
+//				leftTemp = CalcOutputFloat(&leftFloatController, leftTarget - leftCurr);
+//				rightTemp = CalcOutputFloat(&rightFloatController, rightTarget - rightCurr);
+
+
+#define ENABLE_IMU_ADJUST
+#ifdef ENABLE_IMU_ADJUST
+
+  				if (imu_correction_enabled)
+  				{
+  					HeadingError = RefHeading-FormatAngle(eulerData.h);
+					integral = ((HeadingError + prevHeadingError)/2)*.01+prevIntegral;
+
+	//				HeadingAdjust = .3*HeadingError*leftTemp;
+					HeadingAdjust = 10*HeadingError + 5*integral;
+					if (LeftMotor.Dir == BackwardAction)
+						HeadingAdjust = -1*HeadingAdjust;
+
+					leftTemp = leftTemp + HeadingAdjust;
+					prevHeadingError = HeadingError;
+					prevIntegral = integral;
+  				}
+
+  				if (integration_clear)
+  				{
+  					integral = 0;
+					prevHeadingError = 0;
+					prevIntegral = 0;
+  				}
+#endif
 
 				LeftMotor.Dir = (leftTemp >= 0)? ForwardAction: BackwardAction;
 		//		if(abs(leftTemp) > 160) leftTemp = 160; // Put this in control.c.  I think better??
 
 				RightMotor.Dir = (rightTemp >= 0)? ForwardAction: BackwardAction;
 		//		if(abs(rightTemp) > 160) rightTemp = 160; // Put this in control.c.  I think better??
-
-#define ENABLE_IMU_ADJUST
-#ifdef ENABLE_IMU_ADJUST
-				HeadingError = RefHeading-FormatAngle(eulerData.h);
-
-				integral = ((HeadingError + prevHeadingError)/2)*.01+prevIntegral;
-
-//				HeadingAdjust = .3*HeadingError*leftTemp;
-				HeadingAdjust = 10*HeadingError + 5*integral;
-				if (LeftMotor.Dir == BackwardAction)
-					HeadingAdjust = -1*HeadingAdjust;
-
-				leftTemp = leftTemp + HeadingAdjust;
-				prevHeadingError = HeadingError;
-				prevIntegral = integral;
-
-#endif
 
 				LeftMotor.currPWM = (uint8_t) abs(leftTemp);
 				RightMotor.currPWM = (uint8_t) abs(rightTemp);
@@ -1799,11 +1825,13 @@ void StartDefaultTask(void const * argument)
 	HAL_TIM_PWM_Start(&htim1, TIM_CHANNEL_2);
 	HAL_TIM_PWM_Start(&htim1, TIM_CHANNEL_3);
 
-//#define JAKE1
+#define JAKE1
 //#define JAKE2
 
-#define PID_CONSERVATIVE
+//#define PID_CONSERVATIVE
 //#define LETSOU1
+//#define JAKE3
+//#define JAKE4
 
 #ifdef PID_CONSERVATIVE
 	// Conservative controller
@@ -1834,6 +1862,19 @@ void StartDefaultTask(void const * argument)
 	DefineControllerFloat(&rightFloatController, num, denom, 2, 3, 20, 90);
 #endif
 
+#ifdef JAKE3
+	float num[3] = {0.0060, -0.0001, -0.0052};
+	float denom[4] = {1, -2.7214, 2.4622, -0.7408};
+	DefineControllerFloat(&leftFloatController, num, denom , 3, 4, 20, 90);
+	DefineControllerFloat(&rightFloatController, num, denom, 3, 4, 20, 90);
+#endif
+
+#ifdef JAKE4
+	float num[3] = {0.0069, -0.0002, -0.006};
+	float denom[4] = {1, -2.7214, 2.4622, -0.7408};
+	DefineControllerFloat(&leftFloatController, num, denom , 3, 4, 20, 90);
+	DefineControllerFloat(&rightFloatController, num, denom, 3, 4, 20, 90);
+#endif
 
 	/*leftFloatController.num[0] = -.0074; ; // numerator coefficient.  lower index is for further back in time
 	leftFloatController.num[1] = 0.0255;   // This set is for the 10ms sampling time
