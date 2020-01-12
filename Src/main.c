@@ -120,6 +120,8 @@ uint8_t imu_correction_enabled = 0;
 //#define ENABLE_LOG
 //#define TXUART_BIT
 //#define RXUART_BIT
+//#define CHECK_CALC_TIME
+
 
 #define RXBUFFERSIZE 5 //was 1 JMS
 #define RAMPSTEPDELAY 50     // number of msec per step of discrete ramp fcn.
@@ -310,13 +312,13 @@ int main(void)
   osThreadDef(ReceiveTaskDef, ReceiveTask, osPriorityNormal, 0, 256);
   ReceiveTaskHandle = osThreadCreate(osThread(ReceiveTaskDef), NULL);
 
-  osThreadDef(PrintTaskDef, PrintTask, osPriorityBelowNormal, 0, 512);
+  osThreadDef(PrintTaskDef, PrintTask, osPriorityLow, 0, 512);
   PrintTaskHandle = osThreadCreate(osThread(PrintTaskDef), NULL);
 
-  osThreadDef(DriveTaskDef, DriveTask, osPriorityBelowNormal, 0, 300);
+  osThreadDef(DriveTaskDef, DriveTask, osPriorityLow, 0, 300);
   DriveTaskHandle = osThreadCreate(osThread(DriveTaskDef), NULL);
 
-  osThreadDef(ReadSensorsTaskDef,  ReadSensorsTask, osPriorityNormal, 0, 310);
+  osThreadDef(ReadSensorsTaskDef,  ReadSensorsTask, osPriorityBelowNormal, 0, 310);
   ReadSensorsTaskHandle = osThreadCreate(osThread(ReadSensorsTaskDef), NULL);
 
 #ifdef DISABLE_tasks
@@ -667,7 +669,7 @@ static void MX_GPIO_Init(void)
   __HAL_RCC_GPIOB_CLK_ENABLE();
 
   /*Configure GPIO pin Output Level */
-  HAL_GPIO_WritePin(GPIOA, DEBUG_BIT0_Pin|DEBUG_BIT_Pin|RIGHT_CNT_CS_N_Pin, GPIO_PIN_RESET);
+  HAL_GPIO_WritePin(GPIOA, DEBUG_BIT0_Pin|DEBUG_BIT1_Pin|RIGHT_CNT_CS_N_Pin, GPIO_PIN_RESET);
 
   /*Configure GPIO pin Output Level */
   HAL_GPIO_WritePin(GPIOB, MOTOR_CTRL_DIR_RIGHT_Pin|MOTOR_CTRL_DIR_LEFT_Pin, GPIO_PIN_SET);
@@ -675,8 +677,8 @@ static void MX_GPIO_Init(void)
   /*Configure GPIO pin Output Level */
   HAL_GPIO_WritePin(LEFT_CNT_CS_N_GPIO_Port, LEFT_CNT_CS_N_Pin, GPIO_PIN_RESET);
 
-  /*Configure GPIO pins : DEBUG_BIT0_Pin DEBUG_BIT_Pin RIGHT_CNT_CS_N_Pin */
-  GPIO_InitStruct.Pin = DEBUG_BIT0_Pin|DEBUG_BIT_Pin|RIGHT_CNT_CS_N_Pin;
+  /*Configure GPIO pins : DEBUG_BIT0_Pin DEBUG_BIT1_Pin RIGHT_CNT_CS_N_Pin */
+  GPIO_InitStruct.Pin = DEBUG_BIT0_Pin|DEBUG_BIT1_Pin|RIGHT_CNT_CS_N_Pin;
   GPIO_InitStruct.Mode = GPIO_MODE_OUTPUT_PP;
   GPIO_InitStruct.Pull = GPIO_NOPULL;
   GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_LOW;
@@ -713,14 +715,18 @@ static void MX_GPIO_Init(void)
 void ReceiveTask(const void * unused)
 {
 	osEvent os_event;
-  uint8_t RxBuffer[RXBUFFERSIZE];
-  HAL_StatusTypeDef HALstatus;
-//  char msg2[10];
+	uint8_t RxBuffer[RXBUFFERSIZE];
+	HAL_StatusTypeDef HALstatus;
+	//  char msg2[10];
 
-  for(;;)
-  {
+
+	for(;;)
+	{
  //   osDelay(1);  // removed this and no more receive dma errors.  now getting tx errors i think
-	//	HAL_GPIO_WritePin(DEBUG_BIT_GPIO_Port, DEBUG_BIT_Pin, GPIO_PIN_RESET);
+#ifdef RXUART_BIT
+		HAL_GPIO_WritePin(DEBUG_BIT0_GPIO_Port, DEBUG_BIT0_Pin, GPIO_PIN_RESET);
+#endif
+
 
     //  	RX_UartReady = RESET; // don't think I need this now we have mailboxes
   	HALstatus=HAL_UART_Receive_DMA(&huart2, (uint8_t *)RxBuffer, RXBUFFERSIZE);
@@ -742,6 +748,9 @@ void ReceiveTask(const void * unused)
             // TODO(Jake):
             // * add case statement for RampPilotTask
             // * ensure kill flag (0x2) is cleared before setting arm flag (0x1)
+
+//#define IGNORE_SWITCH
+#ifdef IGNORE_SWITCH
   			switch(*RxBuffer)
   			{
   			case 'a': // left
@@ -814,32 +823,46 @@ void ReceiveTask(const void * unused)
 //  				osMessagePut(PrintMsgBox, StopPrint, 0);
   				break;  */
   			case 'r': // print stats
-  		  	osMessagePut(PrintMsgBox, PWMstats, 0);
-  		  	break;
+  				osMessagePut(PrintMsgBox, PWMstats, 0);
+  				break;
   			case ' ': // reboot
-  			  NVIC_SystemReset();  // This is failsafe.
-  			  break;
+				NVIC_SystemReset();  // This is failsafe.
+				break;
   			case 't':
-  		  	osMessagePut(PrintMsgBox, TestPrint, 0);
-  		  	break;
+				osMessagePut(PrintMsgBox, TestPrint, 0);
+				break;
   			default:
 //  				BIN_MSG(RxBuffer,RXBUFFERSIZE);
+//  			  	HALstatus=HAL_UART_Receive_DMA(&huart2, (uint8_t *)RxBuffer, RXBUFFERSIZE);
+
   				break;
   			} // end switch
-
-
-#ifdef RXUART_BIT
-  			HAL_GPIO_WritePin(DEBUG_BIT_GPIO_Port, DEBUG_BIT_Pin, GPIO_PIN_RESET);
+#else
+				switch(*RxBuffer)
+				{
+					case 'c': //controller control|direction|leftvelocity (cm/s) | rightvelocity (cm/s) . . .
+						leftTarget = (RxBuffer[1] & 2) ? RxBuffer[2] : -RxBuffer[2];
+						rightTarget = (RxBuffer[1] & 1) ? RxBuffer[3] : -RxBuffer[3];
+						if ((leftTarget == 0) && (rightTarget == 0))
+							integration_clear = 1;
+						else
+							integration_clear = 1;
+						break;
+					default:
+						break;
+				}
 #endif
-  		} //end if
+
+ 		} //end if
   		break;
   	default: // remaining errors:
-//  		HAL_GPIO_WritePin(DEBUG_BIT_GPIO_Port, DEBUG_BIT_Pin, GPIO_PIN_SET);
+//  		HAL_GPIO_WritePin(DEBUG_BIT0_GPIO_Port, DEBUG_BIT0_Pin, GPIO_PIN_SET);
   		Error_Handler();
   		break;
   	} // end switch for HALstatus
 
-  } // end for
+
+	} // end for
 } //end Task
 
 void PrintTask(const void * unused)
@@ -1088,7 +1111,11 @@ void DriveTask(const void * unused)
     			RightMotor.Dir = ForwardAction;
 				break;
 			case FeedBackAction:
-				 HAL_GPIO_WritePin(GPIOA, DEBUG_BIT_Pin, GPIO_PIN_SET);
+
+#ifdef CHECK_CALC_TIME
+				 HAL_GPIO_WritePin(GPIOA, DEBUG_BIT0_Pin, GPIO_PIN_SET);
+#endif
+
 				 CalcEncDiff(&LeftMotor);
 				 CalcEncDiff(&RightMotor);
 				 // Changed the time delta from 10ms (.01) to 100ms (.1) for normal operation
@@ -1143,7 +1170,9 @@ void DriveTask(const void * unused)
 				RightMotor.currPWM = (uint8_t) abs(rightTemp);
 
 
-				HAL_GPIO_WritePin(GPIOA, DEBUG_BIT_Pin, GPIO_PIN_RESET);
+#ifdef CHECK_CALC_TIME
+				 HAL_GPIO_WritePin(GPIOA, DEBUG_BIT0_Pin, GPIO_PIN_RESET);
+#endif
 
 				// Temporarily sending ASCII packet diffs - moved here since calculations needed for PWM
 				//osMessagePut(PrintMsgBox, PrintDiffs, 0);
@@ -1465,8 +1494,8 @@ void HAL_UART_TxCpltCallback(UART_HandleTypeDef *UartHandle)
   /* Set transmission flag: trasfer complete*/
 
   TX_UartBusy = RESET;
-#ifdef TXUART_BIT
-  HAL_GPIO_WritePin(DEBUG_BIT_GPIO_Port, DEBUG_BIT_Pin, GPIO_PIN_RESET);
+#ifdef TXUART_BIT_CALLBACK
+  HAL_GPIO_WritePin(DEBUG_BIT1_GPIO_Port, DEBUG_BIT1_Pin, GPIO_PIN_RESET);
 #endif
 }
 
@@ -1480,10 +1509,15 @@ void HAL_UART_TxCpltCallback(UART_HandleTypeDef *UartHandle)
 void HAL_UART_RxCpltCallback(UART_HandleTypeDef *UartHandle)
 {
 	/* Data ready in receive buffer */
+	if (UartHandle->Instance == USART2)
+	{
+
 #ifdef RXUART_BIT
-	HAL_GPIO_WritePin(DEBUG_BIT_GPIO_Port, DEBUG_BIT_Pin, GPIO_PIN_SET);
+		HAL_GPIO_WritePin(DEBUG_BIT0_GPIO_Port, DEBUG_BIT0_Pin, GPIO_PIN_SET);
 #endif
-  osMessagePut(ReceiveMsgBox, RXcomplete, 0);
+
+		osMessagePut(ReceiveMsgBox, RXcomplete, 0);
+	}
 //	RX_UartReady = SET;  // I don't think I need this now that we have mailboxes
 }
 
@@ -1557,13 +1591,13 @@ void LOG_MSG(char *msg)
 
 	TX_UartBusy = SET;
 
-#ifdef TXUART_BIT
-	HAL_GPIO_WritePin(DEBUG_BIT_GPIO_Port, DEBUG_BIT_Pin, GPIO_PIN_SET);
+#ifdef TXUART_BIT_LOG
+	HAL_GPIO_WritePin(DEBUG_BIT1_GPIO_Port, DEBUG_BIT1_Pin, GPIO_PIN_SET);
 #endif
 
 	while ((HALstatus=HAL_UART_Transmit_DMA(&huart2, (uint8_t *)msg, (uint16_t)(strlen(msg)))) == HAL_BUSY)
 	{
-//		HAL_GPIO_WritePin(DEBUG_BIT_GPIO_Port, DEBUG_BIT_Pin, GPIO_PIN_SET);
+//		HAL_GPIO_WritePin(DEBUG_BIT0_GPIO_Port, DEBUG_BIT0_Pin, GPIO_PIN_SET);
 		osDelay(1);
 	}
 
@@ -1572,31 +1606,51 @@ void LOG_MSG(char *msg)
 			Error_Handler();
 	}
 //	else
-//		HAL_GPIO_WritePin(DEBUG_BIT_GPIO_Port, DEBUG_BIT_Pin, GPIO_PIN_RESET);
+//		HAL_GPIO_WritePin(DEBUG_BIT0_GPIO_Port, DEBUG_BIT0_Pin, GPIO_PIN_RESET);
 }
 
 void BIN_MSG(uint8_t *msg, uint16_t length)
 {
   HAL_StatusTypeDef HALstatus;
 
+#ifdef TXUART_BIT
+	HAL_GPIO_WritePin(DEBUG_BIT1_GPIO_Port, DEBUG_BIT1_Pin, GPIO_PIN_SET);
+#endif
+
 	// Make sure TX isn't already sending something
 	while (TX_UartBusy == SET)
 	{
 	}
-
 	TX_UartBusy = SET;
+
+	// Disable RX IRQ so it doesn't get serviced until the transmit is finished
+  HAL_NVIC_DisableIRQ(DMA1_Channel6_IRQn);
+
+#ifdef TXUART_BIT_Disable_RX_IRQ
+	HAL_GPIO_WritePin(DEBUG_BIT1_GPIO_Port, DEBUG_BIT1_Pin, GPIO_PIN_SET);
+#endif
 
 	while ((HALstatus=HAL_UART_Transmit_DMA(&huart2, msg, length)) == HAL_BUSY)
 	{
 		osDelay(1);
 	}
 
+#ifdef TXUART_BIT_Disable_RX_IRQ
+	HAL_GPIO_WritePin(DEBUG_BIT1_GPIO_Port, DEBUG_BIT1_Pin, GPIO_PIN_RESET);
+#endif
+
+	HAL_NVIC_EnableIRQ(DMA1_Channel6_IRQn);
+
 	if (HALstatus != HAL_OK)
 	{
 			Error_Handler();
 	}
-}
 
+#ifdef TXUART_BIT
+	HAL_GPIO_WritePin(DEBUG_BIT1_GPIO_Port, DEBUG_BIT1_Pin, GPIO_PIN_RESET);
+#endif
+
+}
 
 
 //#define Motor_BIT
@@ -1608,7 +1662,7 @@ void SetMotor(struct Motor *MotorVals)
   uint32_t TIM_CHANNEL_NUMBER = 0;
 
 #ifdef Motor_BIT
-	HAL_GPIO_WritePin(DEBUG_BIT_GPIO_Port, DEBUG_BIT_Pin, GPIO_PIN_SET);
+	HAL_GPIO_WritePin(DEBUG_BIT0_GPIO_Port, DEBUG_BIT0_Pin, GPIO_PIN_SET);
 #endif
 
 	sConfigOC.OCMode = TIM_OCMODE_PWM1;
@@ -1649,7 +1703,7 @@ void SetMotor(struct Motor *MotorVals)
 	}
 
 #ifdef Motor_BIT
-	HAL_GPIO_WritePin(DEBUG_BIT_GPIO_Port, DEBUG_BIT_Pin, GPIO_PIN_RESET);
+	HAL_GPIO_WritePin(DEBUG_BIT0_GPIO_Port, DEBUG_BIT0_Pin, GPIO_PIN_RESET);
 #endif
 
 }
@@ -1992,11 +2046,46 @@ void Error_Handler(void)
 {
   /* USER CODE BEGIN Error_Handler_Debug */
   /* User can add his own implementation to report the HAL error return state */
-  while(1) {
-  	HAL_GPIO_WritePin(DEBUG_BIT_GPIO_Port, DEBUG_BIT_Pin, GPIO_PIN_SET);
-	  LOG_MSG("error\r\n");
-	  NVIC_SystemReset();  // This is failsafe in case system errors out
-  }
+
+uint8_t bit_level = 1;
+
+	osThreadTerminate(ReceiveTaskHandle);
+	//osThreadTerminate(PrintTaskHandle); // Needs to stay enabled for this to work.  Why???
+	osThreadTerminate(DriveTaskHandle);
+	osThreadTerminate(ReadSensorsTaskHandle);
+	osThreadTerminate(defaultTaskHandle);
+
+  HAL_NVIC_DisableIRQ(DMA1_Channel6_IRQn);
+  HAL_NVIC_DisableIRQ(DMA1_Channel7_IRQn);
+  HAL_NVIC_DisableIRQ(EXTI9_5_IRQn);
+
+	HAL_GPIO_WritePin(DEBUG_BIT0_GPIO_Port, DEBUG_BIT0_Pin, GPIO_PIN_SET);
+	HAL_GPIO_WritePin(DEBUG_BIT1_GPIO_Port, DEBUG_BIT1_Pin, GPIO_PIN_SET);
+
+#ifdef TOGGLE_ERROR
+	while(1)
+	{
+		osDelay(1);
+
+		if (bit_level)
+		{
+			HAL_GPIO_WritePin(DEBUG_BIT1_GPIO_Port, DEBUG_BIT1_Pin, GPIO_PIN_RESET);
+			HAL_GPIO_WritePin(DEBUG_BIT0_GPIO_Port, DEBUG_BIT0_Pin, GPIO_PIN_RESET);
+			bit_level = 0;
+		}
+		else
+		{
+			HAL_GPIO_WritePin(DEBUG_BIT1_GPIO_Port, DEBUG_BIT1_Pin, GPIO_PIN_SET);
+			HAL_GPIO_WritePin(DEBUG_BIT0_GPIO_Port, DEBUG_BIT0_Pin, GPIO_PIN_SET);
+			bit_level = 1;
+		}
+	}
+#endif
+
+//	HAL_GPIO_WritePin(DEBUG_BIT0_GPIO_Port, DEBUG_BIT0_Pin, GPIO_PIN_SET);
+//	LOG_MSG("error\r\n");
+	NVIC_SystemReset();  // This is failsafe in case system errors out
+
   /* USER CODE END Error_Handler_Debug */
 }
 
