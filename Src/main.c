@@ -120,6 +120,7 @@ uint8_t imu_correction_enabled = 0;
 //#define ENABLE_LOG
 //#define TXUART_BIT
 //#define RXUART_BIT
+//#define RXUART_BIT2
 //#define CHECK_CALC_TIME
 
 
@@ -727,6 +728,9 @@ void ReceiveTask(const void * unused)
 		HAL_GPIO_WritePin(DEBUG_BIT0_GPIO_Port, DEBUG_BIT0_Pin, GPIO_PIN_RESET);
 #endif
 
+#ifdef RXUART_BIT2
+		HAL_GPIO_WritePin(DEBUG_BIT1_GPIO_Port, DEBUG_BIT1_Pin, GPIO_PIN_RESET);
+#endif
 
     //  	RX_UartReady = RESET; // don't think I need this now we have mailboxes
   	HALstatus=HAL_UART_Receive_DMA(&huart2, (uint8_t *)RxBuffer, RXBUFFERSIZE);
@@ -740,16 +744,45 @@ void ReceiveTask(const void * unused)
   	{
   	case HAL_BUSY:
   		// error here at receive dma.. ?? HAL_BUSY but then it gets unbusy
+#ifdef RXUART_BIT2
+			osDelay(2);
+			HAL_GPIO_WritePin(DEBUG_BIT1_GPIO_Port, DEBUG_BIT1_Pin, GPIO_PIN_SET);
+			osDelay(2);
+			HAL_GPIO_WritePin(DEBUG_BIT1_GPIO_Port, DEBUG_BIT1_Pin, GPIO_PIN_RESET);
+			osDelay(2);
+			HAL_GPIO_WritePin(DEBUG_BIT1_GPIO_Port, DEBUG_BIT1_Pin, GPIO_PIN_SET);
+#endif
+
   		break;
   	case HAL_OK:
+#ifdef RXUART_BIT2
+			osDelay(1);
+			HAL_GPIO_WritePin(DEBUG_BIT1_GPIO_Port, DEBUG_BIT1_Pin, GPIO_PIN_SET);
+			osDelay(1);
+			HAL_GPIO_WritePin(DEBUG_BIT1_GPIO_Port, DEBUG_BIT1_Pin, GPIO_PIN_RESET);
+			osDelay(1);
+			HAL_GPIO_WritePin(DEBUG_BIT1_GPIO_Port, DEBUG_BIT1_Pin, GPIO_PIN_SET);
+			osDelay(1);
+			HAL_GPIO_WritePin(DEBUG_BIT1_GPIO_Port, DEBUG_BIT1_Pin, GPIO_PIN_RESET);
+#endif
+
+
   		os_event = osMessageGet(ReceiveMsgBox, osWaitForever); // wait for message
+
+#ifdef RXUART_BIT2
+			osDelay(2);
+			HAL_GPIO_WritePin(DEBUG_BIT1_GPIO_Port, DEBUG_BIT1_Pin, GPIO_PIN_SET);
+			osDelay(2);
+			HAL_GPIO_WritePin(DEBUG_BIT1_GPIO_Port, DEBUG_BIT1_Pin, GPIO_PIN_RESET);
+#endif
+
   		if (os_event.status == osEventMessage) // receive buffer got something
   		{
             // TODO(Jake):
             // * add case statement for RampPilotTask
             // * ensure kill flag (0x2) is cleared before setting arm flag (0x1)
 
-//#define IGNORE_SWITCH
+#define IGNORE_SWITCH
 #ifdef IGNORE_SWITCH
   			switch(*RxBuffer)
   			{
@@ -858,6 +891,15 @@ void ReceiveTask(const void * unused)
   	default: // remaining errors:
 //  		HAL_GPIO_WritePin(DEBUG_BIT0_GPIO_Port, DEBUG_BIT0_Pin, GPIO_PIN_SET);
   		Error_Handler();
+#ifdef RXUART_BIT2
+			osDelay(4);
+			HAL_GPIO_WritePin(DEBUG_BIT1_GPIO_Port, DEBUG_BIT1_Pin, GPIO_PIN_SET);
+			osDelay(4);
+			HAL_GPIO_WritePin(DEBUG_BIT1_GPIO_Port, DEBUG_BIT1_Pin, GPIO_PIN_RESET);
+			osDelay(4);
+			HAL_GPIO_WritePin(DEBUG_BIT1_GPIO_Port, DEBUG_BIT1_Pin, GPIO_PIN_SET);
+#endif
+
   		break;
   	} // end switch for HALstatus
 
@@ -1119,8 +1161,10 @@ void DriveTask(const void * unused)
 				 CalcEncDiff(&LeftMotor);
 				 CalcEncDiff(&RightMotor);
 				 // Changed the time delta from 10ms (.01) to 100ms (.1) for normal operation
-				 leftCurr = ((LeftMotor.CountDiff*((3.14159*0.24892)/(600*18)))/0.01)*100;
-				 rightCurr = ((RightMotor.CountDiff*((3.14159*0.24892)/(600*18)))/0.01)*100;
+//				 leftCurr = ((LeftMotor.CountDiff*((3.14159*0.24892)/(600*18)))/0.01)*100;
+//				 rightCurr = ((RightMotor.CountDiff*((3.14159*0.24892)/(600*18)))/0.01)*100;
+				 leftCurr = ((LeftMotor.CountDiff*(7.4382e-05))/0.01)*100;
+				 rightCurr = ((RightMotor.CountDiff*(7.4286e-05))/0.01)*100;
 				 // holds PWM for controller
 
 				 leftTemp = CalcOutputFloat(&leftFloatController, leftTarget - leftCurr*.95);
@@ -2047,6 +2091,7 @@ void Error_Handler(void)
   /* USER CODE BEGIN Error_Handler_Debug */
   /* User can add his own implementation to report the HAL error return state */
 
+#ifdef error_stuff
 uint8_t bit_level = 1;
 
 	osThreadTerminate(ReceiveTaskHandle);
@@ -2061,6 +2106,7 @@ uint8_t bit_level = 1;
 
 	HAL_GPIO_WritePin(DEBUG_BIT0_GPIO_Port, DEBUG_BIT0_Pin, GPIO_PIN_SET);
 	HAL_GPIO_WritePin(DEBUG_BIT1_GPIO_Port, DEBUG_BIT1_Pin, GPIO_PIN_SET);
+#endif
 
 #ifdef TOGGLE_ERROR
 	while(1)
