@@ -188,6 +188,7 @@ struct bno055_euler_float_t eulerData;
 struct bno055_linear_accel_float_t accelData;
 struct bno055_linear_accel_float_t velData;
 
+uint8_t RX_DMA_Started = 0;
 
 //need a variable to tell us to use the controller?
 //Also... the controller won't stop automatically atm.. due to the maxChange limit. I believe it's fixed.
@@ -733,7 +734,11 @@ void ReceiveTask(const void * unused)
 #endif
 
     //  	RX_UartReady = RESET; // don't think I need this now we have mailboxes
-  	HALstatus=HAL_UART_Receive_DMA(&huart2, (uint8_t *)RxBuffer, RXBUFFERSIZE);
+		if (!RX_DMA_Started)
+		{
+			RX_DMA_Started = 1;
+			HALstatus=HAL_UART_Receive_DMA(&huart2, (uint8_t *)RxBuffer, RXBUFFERSIZE);
+		}
 
 //		itoa(HALstatus,msg2,10);
 //		LOG_MSG("\r\n Error: ");
@@ -767,7 +772,8 @@ void ReceiveTask(const void * unused)
 #endif
 
 
-  		os_event = osMessageGet(ReceiveMsgBox, osWaitForever); // wait for message
+  		//os_event = osMessageGet(ReceiveMsgBox, osWaitForever); // wait for message
+  		os_event = osMessageGet(ReceiveMsgBox, 500); // wait 500ms for message
 
 #ifdef RXUART_BIT2
 			osDelay(2);
@@ -776,8 +782,15 @@ void ReceiveTask(const void * unused)
 			HAL_GPIO_WritePin(DEBUG_BIT1_GPIO_Port, DEBUG_BIT1_Pin, GPIO_PIN_RESET);
 #endif
 
+			if (os_event.status == osEventTimeout)
+			{
+				leftTarget = 0;
+				rightTarget = 0;
+			}
+
   		if (os_event.status == osEventMessage) // receive buffer got something
   		{
+  			RX_DMA_Started = 0;
             // TODO(Jake):
             // * add case statement for RampPilotTask
             // * ensure kill flag (0x2) is cleared before setting arm flag (0x1)
@@ -1233,8 +1246,8 @@ void DriveTask(const void * unused)
 			SetMotor(&LeftMotor);
 
 		} //end if
-	} // end while
-} //end PrintTask
+	} // end for
+} //end DriveTask
 
 // Here we read the encoders and IMU every 10ms
 
@@ -1927,7 +1940,7 @@ void StartDefaultTask(void const * argument)
 	HAL_TIM_PWM_Start(&htim1, TIM_CHANNEL_2);
 	HAL_TIM_PWM_Start(&htim1, TIM_CHANNEL_3);
 
-#define JAKE1
+#define JAKE1 // This is what was used for final
 //#define JAKE2
 
 //#define PID_CONSERVATIVE
