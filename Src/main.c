@@ -112,6 +112,8 @@ float prevHeadingError = 0;
 float prevIntegral = 0;
 uint8_t integration_clear = 1;
 uint8_t imu_correction_enabled = 0;
+uint32_t dummy_variable = 0;
+
 
 /* USER CODE END PTD */
 
@@ -1057,10 +1059,11 @@ void PrintTask(const void * unused)
 	 			CalcEncDiff(&RightMotor);
 	 			CalcEncDiff(&LeftMotor);
 	 			packet[0] = packetnum;
-	 			packet[1] = 0;
-	 			packet[2] = 0;
-	 			packet[3] = 0;
-	 			packet[4] = 0;
+	 			memcpy(packet+1,&dummy_variable,4);
+	 			//packet[1] = 0;
+	 			//packet[2] = 0;
+	 			//packet[3] = 0;
+	 			//packet[4] = 0;
 //	 			memcpy(packet+8,(uint32_t *)&RightMotor.Dir,1);
 //	 			memcpy(packet+12,(uint32_t *)&LeftMotor.Dir,1);
 	 			packet[5] = RightMotor.currPWM;
@@ -1119,10 +1122,24 @@ void DriveTask(const void * unused)
 	uint32_t drive_event;
 	float HeadingError;
 	float HeadingAdjust;
+	uint32_t PrevWakeTime;
+	uint32_t CurrWakeTime;
+	uint32_t WakeDiff;
+	uint32_t TimeTooFarApart = 0;
+	uint32_t TargetNcurrOpp = 0;
+	uint8_t FirstTime = 1;
+	uint8_t TargetNcurrOppState = 0;
+	uint8_t i;
+
+
+
 
 	//Setup
   LeftMotor.Location = LeftSide;
   RightMotor.Location = RightSide;
+
+	CurrWakeTime = osKernelSysTick();
+	PrevWakeTime = osKernelSysTick();
 
   for(;;)
    {
@@ -1132,6 +1149,8 @@ void DriveTask(const void * unused)
             // Set kill flag and clear arm flag for RampPilotTask
             // setting THREAD_CLEAR may do nothing #debug
 			drive_event = os_event.value.v;
+
+			CurrWakeTime = osKernelSysTick();
 
 			switch(drive_event) //JMS
 			{
@@ -1185,6 +1204,77 @@ void DriveTask(const void * unused)
 
 //				leftTemp = CalcOutputFloat(&leftFloatController, leftTarget - leftCurr);
 //				rightTemp = CalcOutputFloat(&rightFloatController, rightTarget - rightCurr);
+
+#ifdef ENABLE_ENCODER_CHECK // doesn't work right now
+				 if (FirstTime)
+				 {
+					 WakeDiff = 0;
+					 FirstTime = 0;
+				 }
+				 else
+				 {
+					 WakeDiff = CurrWakeTime - PrevWakeTime;
+				 }
+
+				 if ((abs(leftTarget-leftCurr) > 5) || (abs(rightTarget-rightCurr) > 5))
+				 {
+					 TimeTooFarApart = WakeDiff + TimeTooFarApart;
+				 }
+				 else if (((leftCurr == 0) && (leftTarget !=0)) || ((rightCurr == 0) && (rightTarget !=0)))
+				 {
+					 TimeTooFarApart = WakeDiff + TimeTooFarApart;
+				 }
+				 else
+				 {
+					 // These are for cases where the encoder sometimes is good
+					 if (TimeTooFarApart > WakeDiff*10)
+						 TimeTooFarApart = TimeTooFarApart - WakeDiff*10;
+					 else
+						 TimeTooFarApart = 0;
+				 }
+
+				 // don't go beyond a max value
+				 if (TimeTooFarApart > 1500)
+					 TimeTooFarApart = 1500;
+
+				 // values can be opposite for 2s max, then start adding again
+				 if ( (abs(leftTarget-leftCurr) > abs(leftTarget)) ||
+						  (abs(leftTarget-leftCurr) > abs(leftTarget)) )
+				 { // target dir and current dir different
+					 TargetNcurrOpp = WakeDiff + TargetNcurrOpp;
+					 TargetNcurrOppState = 1;
+				 }
+				 else
+				 { // target dir and current dir same
+					 TargetNcurrOpp = 0;
+					 TargetNcurrOppState = 0;
+				 }
+
+				 // set TimeTooFarApart to zero if within the 2s when
+				 if ( TargetNcurrOppState && (TargetNcurrOpp < 2000))
+					 TimeTooFarApart = 0;
+
+
+				 	dummy_variable = TimeTooFarApart;
+				 	//dummy_variable = round(rightTarget-rightCurr);
+
+				 if (TimeTooFarApart > 500)
+				 { // so this won't clear until cmd vel goes to zero
+					 leftTemp = 0;
+					 rightTemp = 0;
+					 for (i=0; i < 7; i++) {
+						 leftFloatController.inputMem[i] = 0;
+						 leftFloatController.outputMem[i] = 0;
+						 rightFloatController.inputMem[i] = 0;
+						 rightFloatController.outputMem[i] = 0;
+					 }
+				 }
+				 else
+				 {
+						leftTemp = CalcOutputFloat(&leftFloatController, leftTarget - leftCurr*.95);
+						rightTemp = CalcOutputFloat(&rightFloatController, rightTarget - rightCurr*.95);
+				 }
+#endif
 
 
 #define ENABLE_IMU_ADJUST
@@ -1244,6 +1334,8 @@ void DriveTask(const void * unused)
 
 			SetMotor(&RightMotor);
 			SetMotor(&LeftMotor);
+
+		PrevWakeTime = CurrWakeTime;
 
 		} //end if
 	} // end for
