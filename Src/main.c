@@ -1125,10 +1125,15 @@ void DriveTask(const void * unused)
 	uint32_t PrevWakeTime;
 	uint32_t CurrWakeTime;
 	uint32_t WakeDiff;
-	uint32_t TimeTooFarApart = 0;
-	uint32_t TargetNcurrOpp = 0;
+
+	uint32_t TimeTooFarApartLeft = 0;
+	uint32_t TargetNcurrOppLeft = 0;
+	uint8_t TargetNcurrOppLeftState = 0;
+	uint32_t TimeTooFarApartRight = 0;
+	uint32_t TargetNcurrOppRight = 0;
+	uint8_t TargetNcurrOppRightState = 0;
+
 	uint8_t FirstTime = 1;
-	uint8_t TargetNcurrOppState = 0;
 	uint8_t i;
 
 
@@ -1205,7 +1210,8 @@ void DriveTask(const void * unused)
 //				leftTemp = CalcOutputFloat(&leftFloatController, leftTarget - leftCurr);
 //				rightTemp = CalcOutputFloat(&rightFloatController, rightTarget - rightCurr);
 
-#ifdef ENABLE_ENCODER_CHECK // doesn't work right now
+#define ENABLE_ENCODER_CHECK
+#ifdef ENABLE_ENCODER_CHECK
 				 if (FirstTime)
 				 {
 					 WakeDiff = 0;
@@ -1216,49 +1222,85 @@ void DriveTask(const void * unused)
 					 WakeDiff = CurrWakeTime - PrevWakeTime;
 				 }
 
-				 if ((abs(leftTarget-leftCurr) > 5) || (abs(rightTarget-rightCurr) > 5))
+				 if (abs(leftTarget-leftCurr) > 5)
 				 {
-					 TimeTooFarApart = WakeDiff + TimeTooFarApart;
+					 TimeTooFarApartLeft = WakeDiff + TimeTooFarApartLeft;
 				 }
-				 else if (((leftCurr == 0) && (leftTarget !=0)) || ((rightCurr == 0) && (rightTarget !=0)))
+				 else if ((leftCurr == 0) && (leftTarget !=0))
 				 {
-					 TimeTooFarApart = WakeDiff + TimeTooFarApart;
+					 TimeTooFarApartLeft = WakeDiff + TimeTooFarApartLeft;
 				 }
 				 else
 				 {
 					 // These are for cases where the encoder sometimes is good
-					 if (TimeTooFarApart > WakeDiff*10)
-						 TimeTooFarApart = TimeTooFarApart - WakeDiff*10;
+					 if (TimeTooFarApartLeft > WakeDiff*10)
+						 TimeTooFarApartLeft = TimeTooFarApartLeft - WakeDiff*10;
 					 else
-						 TimeTooFarApart = 0;
+						 TimeTooFarApartLeft = 0;
 				 }
 
+				 if ((abs(rightTarget-rightCurr) > 5))
+				 {
+					 TimeTooFarApartRight = WakeDiff + TimeTooFarApartRight;
+				 }
+				 else if ((rightCurr == 0) && (rightTarget !=0))
+				 {
+					 TimeTooFarApartRight = WakeDiff + TimeTooFarApartRight;
+				 }
+				 else
+				 {
+					 // These are for cases where the encoder sometimes is good
+					 if (TimeTooFarApartRight > WakeDiff*10)
+						 TimeTooFarApartRight = TimeTooFarApartRight - WakeDiff*10;
+					 else
+						 TimeTooFarApartRight = 0;
+				 }
+
+
 				 // don't go beyond a max value
-				 if (TimeTooFarApart > 1500)
-					 TimeTooFarApart = 1500;
+				 if (TimeTooFarApartLeft > 1500)
+					 TimeTooFarApartLeft = 1500;
+				 if (TimeTooFarApartRight > 1500)
+					 TimeTooFarApartRight = 1500;
 
 				 // values can be opposite for 2s max, then start adding again
-				 if ( (abs(leftTarget-leftCurr) > abs(leftTarget)) ||
-						  (abs(leftTarget-leftCurr) > abs(leftTarget)) )
+				 if ( abs(leftTarget-leftCurr) > abs(leftTarget) )
 				 { // target dir and current dir different
-					 TargetNcurrOpp = WakeDiff + TargetNcurrOpp;
-					 TargetNcurrOppState = 1;
+					 TargetNcurrOppLeft = WakeDiff + TargetNcurrOppLeft;
+					 TargetNcurrOppLeftState = 1;
 				 }
 				 else
 				 { // target dir and current dir same
-					 TargetNcurrOpp = 0;
-					 TargetNcurrOppState = 0;
+					 TargetNcurrOppLeft = 0;
+					 TargetNcurrOppLeftState = 0;
+				 }
+
+				 // values can be opposite for 2s max, then start adding again
+				 if ( abs(rightTarget-rightCurr) > abs(rightTarget) )
+				 { // target dir and current dir different
+					 TargetNcurrOppRight = WakeDiff + TargetNcurrOppRight;
+					 TargetNcurrOppRightState = 1;
+				 }
+				 else
+				 { // target dir and current dir same
+					 TargetNcurrOppRight = 0;
+					 TargetNcurrOppRightState = 0;
 				 }
 
 				 // set TimeTooFarApart to zero if within the 2s when
-				 if ( TargetNcurrOppState && (TargetNcurrOpp < 2000))
-					 TimeTooFarApart = 0;
+				 if ( TargetNcurrOppLeftState && (TargetNcurrOppLeft < 2000))
+					 TimeTooFarApartLeft = 0;
+				 if ( TargetNcurrOppRightState && (TargetNcurrOppRight < 2000))
+					 TimeTooFarApartRight = 0;
 
+				 if (TimeTooFarApartLeft > TimeTooFarApartRight)
+				 	dummy_variable = TimeTooFarApartLeft;
+				 else
+				 	dummy_variable = TimeTooFarApartRight;
 
-				 	dummy_variable = TimeTooFarApart;
 				 	//dummy_variable = round(rightTarget-rightCurr);
 
-				 if (TimeTooFarApart > 500)
+				 if ( (TimeTooFarApartLeft > 500) || (TimeTooFarApartRight > 500) )
 				 { // so this won't clear until cmd vel goes to zero
 					 leftTemp = 0;
 					 rightTemp = 0;
