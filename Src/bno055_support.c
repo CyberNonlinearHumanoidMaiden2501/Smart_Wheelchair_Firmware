@@ -55,7 +55,7 @@
 //#include "bno055.h"
 #include "bno055_support.h"
 
-
+I2C_HandleTypeDef* i2c_imu;
 /*----------------------------------------------------------------------------*
  *  The following APIs are used for reading and writing of
  *	sensor data using I2C communication

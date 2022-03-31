@@ -73,7 +73,7 @@
 #define LOAD_CNTR 0xE0
 #define LOAD_OTR 0xE4
 
-SPI_HandleTypeDef* hspix;
+extern SPI_HandleTypeDef* hspix;
 
 struct CounterStruct{
 	/*counter configuration*/

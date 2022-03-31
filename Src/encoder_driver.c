@@ -7,6 +7,8 @@
 
 #include "encoder_driver.h"
 
+SPI_HandleTypeDef* hspix;
+
 int encoder_init(struct CounterStruct* counter){
 	uint8_t MDR0 = counter->count_mode|counter->running_mode|counter->index_mode|counter->clock_filter_mode;
 	uint8_t MDR1 = counter->flag_mode|counter->data_width|counter->enable_counter;
