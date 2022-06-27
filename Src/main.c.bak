@@ -112,6 +112,8 @@ float prevHeadingError = 0;
 float prevIntegral = 0;
 uint8_t integration_clear = 1;
 uint8_t imu_correction_enabled = 0;
+uint32_t dummy_variable = 0;
+
 
 /* USER CODE END PTD */
 
@@ -119,8 +121,10 @@ uint8_t imu_correction_enabled = 0;
 /* USER CODE BEGIN PD */
 //#define ENABLE_LOG
 //#define TXUART_BIT
-//#define TX_UART_BIT2
 //#define RXUART_BIT
+//#define RXUART_BIT2
+//#define CHECK_CALC_TIME
+
 
 #define RXBUFFERSIZE 5 //was 1 JMS
 #define RAMPSTEPDELAY 50     // number of msec per step of discrete ramp fcn.
@@ -186,6 +190,7 @@ struct bno055_euler_float_t eulerData;
 struct bno055_linear_accel_float_t accelData;
 struct bno055_linear_accel_float_t velData;
 
+uint8_t RX_DMA_Started = 0;
 
 //need a variable to tell us to use the controller?
 //Also... the controller won't stop automatically atm.. due to the maxChange limit. I believe it's fixed.
@@ -726,9 +731,16 @@ void ReceiveTask(const void * unused)
 		HAL_GPIO_WritePin(DEBUG_BIT0_GPIO_Port, DEBUG_BIT0_Pin, GPIO_PIN_RESET);
 #endif
 
+#ifdef RXUART_BIT2
+		HAL_GPIO_WritePin(DEBUG_BIT1_GPIO_Port, DEBUG_BIT1_Pin, GPIO_PIN_RESET);
+#endif
 
     //  	RX_UartReady = RESET; // don't think I need this now we have mailboxes
-  	HALstatus=HAL_UART_Receive_DMA(&huart2, (uint8_t *)RxBuffer, RXBUFFERSIZE);
+		if (!RX_DMA_Started)
+		{
+			RX_DMA_Started = 1;
+			HALstatus=HAL_UART_Receive_DMA(&huart2, (uint8_t *)RxBuffer, RXBUFFERSIZE);
+		}
 
 //		itoa(HALstatus,msg2,10);
 //		LOG_MSG("\r\n Error: ");
@@ -739,30 +751,53 @@ void ReceiveTask(const void * unused)
   	{
   	case HAL_BUSY:
   		// error here at receive dma.. ?? HAL_BUSY but then it gets unbusy
+#ifdef RXUART_BIT2
+			osDelay(2);
+			HAL_GPIO_WritePin(DEBUG_BIT1_GPIO_Port, DEBUG_BIT1_Pin, GPIO_PIN_SET);
+			osDelay(2);
+			HAL_GPIO_WritePin(DEBUG_BIT1_GPIO_Port, DEBUG_BIT1_Pin, GPIO_PIN_RESET);
+			osDelay(2);
+			HAL_GPIO_WritePin(DEBUG_BIT1_GPIO_Port, DEBUG_BIT1_Pin, GPIO_PIN_SET);
+#endif
+
   		break;
   	case HAL_OK:
-  		os_event = osMessageGet(ReceiveMsgBox, osWaitForever); // wait for message
+#ifdef RXUART_BIT2
+			osDelay(1);
+			HAL_GPIO_WritePin(DEBUG_BIT1_GPIO_Port, DEBUG_BIT1_Pin, GPIO_PIN_SET);
+			osDelay(1);
+			HAL_GPIO_WritePin(DEBUG_BIT1_GPIO_Port, DEBUG_BIT1_Pin, GPIO_PIN_RESET);
+			osDelay(1);
+			HAL_GPIO_WritePin(DEBUG_BIT1_GPIO_Port, DEBUG_BIT1_Pin, GPIO_PIN_SET);
+			osDelay(1);
+			HAL_GPIO_WritePin(DEBUG_BIT1_GPIO_Port, DEBUG_BIT1_Pin, GPIO_PIN_RESET);
+#endif
+
+
+  		//os_event = osMessageGet(ReceiveMsgBox, osWaitForever); // wait for message
+  		os_event = osMessageGet(ReceiveMsgBox, 500); // wait 500ms for message
+
+#ifdef RXUART_BIT2
+			osDelay(2);
+			HAL_GPIO_WritePin(DEBUG_BIT1_GPIO_Port, DEBUG_BIT1_Pin, GPIO_PIN_SET);
+			osDelay(2);
+			HAL_GPIO_WritePin(DEBUG_BIT1_GPIO_Port, DEBUG_BIT1_Pin, GPIO_PIN_RESET);
+#endif
+
+			if (os_event.status == osEventTimeout)
+			{
+				leftTarget = 0;
+				rightTarget = 0;
+			}
+
   		if (os_event.status == osEventMessage) // receive buffer got something
   		{
+  			RX_DMA_Started = 0;
             // TODO(Jake):
             // * add case statement for RampPilotTask
             // * ensure kill flag (0x2) is cleared before setting arm flag (0x1)
 
-				switch(*RxBuffer)
-				{
-
-				case 'c': //controller control|direction|leftvelocity (cm/s) | rightvelocity (cm/s) . . .
-					leftTarget = (RxBuffer[1] & 2) ? RxBuffer[2] : -RxBuffer[2];
-					rightTarget = (RxBuffer[1] & 1) ? RxBuffer[3] : -RxBuffer[3];
-					if ((leftTarget == 0) && (rightTarget == 0))
-						integration_clear = 1;
-					else
-						integration_clear = 1;
-					break;
-				default:
-					break;
-				}
-//#define IGNORE_SWITCH
+#define IGNORE_SWITCH
 #ifdef IGNORE_SWITCH
   			switch(*RxBuffer)
   			{
@@ -850,6 +885,20 @@ void ReceiveTask(const void * unused)
 
   				break;
   			} // end switch
+#else
+				switch(*RxBuffer)
+				{
+					case 'c': //controller control|direction|leftvelocity (cm/s) | rightvelocity (cm/s) . . .
+						leftTarget = (RxBuffer[1] & 2) ? RxBuffer[2] : -RxBuffer[2];
+						rightTarget = (RxBuffer[1] & 1) ? RxBuffer[3] : -RxBuffer[3];
+						if ((leftTarget == 0) && (rightTarget == 0))
+							integration_clear = 1;
+						else
+							integration_clear = 1;
+						break;
+					default:
+						break;
+				}
 #endif
 
  		} //end if
@@ -857,6 +906,15 @@ void ReceiveTask(const void * unused)
   	default: // remaining errors:
 //  		HAL_GPIO_WritePin(DEBUG_BIT0_GPIO_Port, DEBUG_BIT0_Pin, GPIO_PIN_SET);
   		Error_Handler();
+#ifdef RXUART_BIT2
+			osDelay(4);
+			HAL_GPIO_WritePin(DEBUG_BIT1_GPIO_Port, DEBUG_BIT1_Pin, GPIO_PIN_SET);
+			osDelay(4);
+			HAL_GPIO_WritePin(DEBUG_BIT1_GPIO_Port, DEBUG_BIT1_Pin, GPIO_PIN_RESET);
+			osDelay(4);
+			HAL_GPIO_WritePin(DEBUG_BIT1_GPIO_Port, DEBUG_BIT1_Pin, GPIO_PIN_SET);
+#endif
+
   		break;
   	} // end switch for HALstatus
 
@@ -1001,10 +1059,11 @@ void PrintTask(const void * unused)
 	 			CalcEncDiff(&RightMotor);
 	 			CalcEncDiff(&LeftMotor);
 	 			packet[0] = packetnum;
-	 			packet[1] = 0;
-	 			packet[2] = 0;
-	 			packet[3] = 0;
-	 			packet[4] = 0;
+	 			memcpy(packet+1,&dummy_variable,4);
+	 			//packet[1] = 0;
+	 			//packet[2] = 0;
+	 			//packet[3] = 0;
+	 			//packet[4] = 0;
 //	 			memcpy(packet+8,(uint32_t *)&RightMotor.Dir,1);
 //	 			memcpy(packet+12,(uint32_t *)&LeftMotor.Dir,1);
 	 			packet[5] = RightMotor.currPWM;
@@ -1063,10 +1122,29 @@ void DriveTask(const void * unused)
 	uint32_t drive_event;
 	float HeadingError;
 	float HeadingAdjust;
+	uint32_t PrevWakeTime;
+	uint32_t CurrWakeTime;
+	uint32_t WakeDiff;
+
+	uint32_t TimeTooFarApartLeft = 0;
+	uint32_t TargetNcurrOppLeft = 0;
+	uint8_t TargetNcurrOppLeftState = 0;
+	uint32_t TimeTooFarApartRight = 0;
+	uint32_t TargetNcurrOppRight = 0;
+	uint8_t TargetNcurrOppRightState = 0;
+
+	uint8_t FirstTime = 1;
+	uint8_t i;
+
+
+
 
 	//Setup
   LeftMotor.Location = LeftSide;
   RightMotor.Location = RightSide;
+
+	CurrWakeTime = osKernelSysTick();
+	PrevWakeTime = osKernelSysTick();
 
   for(;;)
    {
@@ -1076,6 +1154,8 @@ void DriveTask(const void * unused)
             // Set kill flag and clear arm flag for RampPilotTask
             // setting THREAD_CLEAR may do nothing #debug
 			drive_event = os_event.value.v;
+
+			CurrWakeTime = osKernelSysTick();
 
 			switch(drive_event) //JMS
 			{
@@ -1110,12 +1190,18 @@ void DriveTask(const void * unused)
     			RightMotor.Dir = ForwardAction;
 				break;
 			case FeedBackAction:
-//				 HAL_GPIO_WritePin(GPIOA, DEBUG_BIT0_Pin, GPIO_PIN_SET);
+
+#ifdef CHECK_CALC_TIME
+				 HAL_GPIO_WritePin(GPIOA, DEBUG_BIT0_Pin, GPIO_PIN_SET);
+#endif
+
 				 CalcEncDiff(&LeftMotor);
 				 CalcEncDiff(&RightMotor);
 				 // Changed the time delta from 10ms (.01) to 100ms (.1) for normal operation
-				 leftCurr = ((LeftMotor.CountDiff*((3.14159*0.24892)/(600*18)))/0.01)*100;
-				 rightCurr = ((RightMotor.CountDiff*((3.14159*0.24892)/(600*18)))/0.01)*100;
+//				 leftCurr = ((LeftMotor.CountDiff*((3.14159*0.24892)/(600*18)))/0.01)*100;
+//				 rightCurr = ((RightMotor.CountDiff*((3.14159*0.24892)/(600*18)))/0.01)*100;
+				 leftCurr = ((LeftMotor.CountDiff*(7.4382e-05))/0.01)*100;
+				 rightCurr = ((RightMotor.CountDiff*(7.4286e-05))/0.01)*100;
 				 // holds PWM for controller
 
 				 leftTemp = CalcOutputFloat(&leftFloatController, leftTarget - leftCurr*.95);
@@ -1123,6 +1209,114 @@ void DriveTask(const void * unused)
 
 //				leftTemp = CalcOutputFloat(&leftFloatController, leftTarget - leftCurr);
 //				rightTemp = CalcOutputFloat(&rightFloatController, rightTarget - rightCurr);
+
+#define ENABLE_ENCODER_CHECK
+#ifdef ENABLE_ENCODER_CHECK
+				 if (FirstTime)
+				 {
+					 WakeDiff = 0;
+					 FirstTime = 0;
+				 }
+				 else
+				 {
+					 WakeDiff = CurrWakeTime - PrevWakeTime;
+				 }
+
+				 if (abs(leftTarget-leftCurr) > 5)
+				 {
+					 TimeTooFarApartLeft = WakeDiff + TimeTooFarApartLeft;
+				 }
+				 else if ((leftCurr == 0) && (leftTarget !=0))
+				 {
+					 TimeTooFarApartLeft = WakeDiff + TimeTooFarApartLeft;
+				 }
+				 else
+				 {
+					 // These are for cases where the encoder sometimes is good
+					 if (TimeTooFarApartLeft > WakeDiff*10)
+						 TimeTooFarApartLeft = TimeTooFarApartLeft - WakeDiff*10;
+					 else
+						 TimeTooFarApartLeft = 0;
+				 }
+
+				 if ((abs(rightTarget-rightCurr) > 5))
+				 {
+					 TimeTooFarApartRight = WakeDiff + TimeTooFarApartRight;
+				 }
+				 else if ((rightCurr == 0) && (rightTarget !=0))
+				 {
+					 TimeTooFarApartRight = WakeDiff + TimeTooFarApartRight;
+				 }
+				 else
+				 {
+					 // These are for cases where the encoder sometimes is good
+					 if (TimeTooFarApartRight > WakeDiff*10)
+						 TimeTooFarApartRight = TimeTooFarApartRight - WakeDiff*10;
+					 else
+						 TimeTooFarApartRight = 0;
+				 }
+
+
+				 // don't go beyond a max value
+				 if (TimeTooFarApartLeft > 1500)
+					 TimeTooFarApartLeft = 1500;
+				 if (TimeTooFarApartRight > 1500)
+					 TimeTooFarApartRight = 1500;
+
+				 // values can be opposite for 2s max, then start adding again
+				 if ( abs(leftTarget-leftCurr) > abs(leftTarget) )
+				 { // target dir and current dir different
+					 TargetNcurrOppLeft = WakeDiff + TargetNcurrOppLeft;
+					 TargetNcurrOppLeftState = 1;
+				 }
+				 else
+				 { // target dir and current dir same
+					 TargetNcurrOppLeft = 0;
+					 TargetNcurrOppLeftState = 0;
+				 }
+
+				 // values can be opposite for 2s max, then start adding again
+				 if ( abs(rightTarget-rightCurr) > abs(rightTarget) )
+				 { // target dir and current dir different
+					 TargetNcurrOppRight = WakeDiff + TargetNcurrOppRight;
+					 TargetNcurrOppRightState = 1;
+				 }
+				 else
+				 { // target dir and current dir same
+					 TargetNcurrOppRight = 0;
+					 TargetNcurrOppRightState = 0;
+				 }
+
+				 // set TimeTooFarApart to zero if within the 2s when
+				 if ( TargetNcurrOppLeftState && (TargetNcurrOppLeft < 2000))
+					 TimeTooFarApartLeft = 0;
+				 if ( TargetNcurrOppRightState && (TargetNcurrOppRight < 2000))
+					 TimeTooFarApartRight = 0;
+
+				 if (TimeTooFarApartLeft > TimeTooFarApartRight)
+				 	dummy_variable = TimeTooFarApartLeft;
+				 else
+				 	dummy_variable = TimeTooFarApartRight;
+
+				 	//dummy_variable = round(rightTarget-rightCurr);
+
+				 if ( (TimeTooFarApartLeft > 500) || (TimeTooFarApartRight > 500) )
+				 { // so this won't clear until cmd vel goes to zero
+					 leftTemp = 0;
+					 rightTemp = 0;
+					 for (i=0; i < 7; i++) {
+						 leftFloatController.inputMem[i] = 0;
+						 leftFloatController.outputMem[i] = 0;
+						 rightFloatController.inputMem[i] = 0;
+						 rightFloatController.outputMem[i] = 0;
+					 }
+				 }
+				 else
+				 {
+						leftTemp = CalcOutputFloat(&leftFloatController, leftTarget - leftCurr*.95);
+						rightTemp = CalcOutputFloat(&rightFloatController, rightTarget - rightCurr*.95);
+				 }
+#endif
 
 
 #define ENABLE_IMU_ADJUST
@@ -1165,7 +1359,9 @@ void DriveTask(const void * unused)
 				RightMotor.currPWM = (uint8_t) abs(rightTemp);
 
 
-//				HAL_GPIO_WritePin(GPIOA, DEBUG_BIT0_Pin, GPIO_PIN_RESET);
+#ifdef CHECK_CALC_TIME
+				 HAL_GPIO_WritePin(GPIOA, DEBUG_BIT0_Pin, GPIO_PIN_RESET);
+#endif
 
 				// Temporarily sending ASCII packet diffs - moved here since calculations needed for PWM
 				//osMessagePut(PrintMsgBox, PrintDiffs, 0);
@@ -1181,9 +1377,11 @@ void DriveTask(const void * unused)
 			SetMotor(&RightMotor);
 			SetMotor(&LeftMotor);
 
+		PrevWakeTime = CurrWakeTime;
+
 		} //end if
-	} // end while
-} //end PrintTask
+	} // end for
+} //end DriveTask
 
 // Here we read the encoders and IMU every 10ms
 
@@ -1605,14 +1803,9 @@ void LOG_MSG(char *msg)
 void BIN_MSG(uint8_t *msg, uint16_t length)
 {
   HAL_StatusTypeDef HALstatus;
-  uint8_t level_tx = 1;
 
 #ifdef TXUART_BIT
 	HAL_GPIO_WritePin(DEBUG_BIT1_GPIO_Port, DEBUG_BIT1_Pin, GPIO_PIN_SET);
-#endif
-
-#ifdef	TX_UART_BIT2
-	HAL_GPIO_WritePin(DEBUG_BIT0_GPIO_Port, DEBUG_BIT0_Pin, GPIO_PIN_RESET);
 #endif
 
 	// Make sure TX isn't already sending something
@@ -1621,57 +1814,23 @@ void BIN_MSG(uint8_t *msg, uint16_t length)
 	}
 	TX_UartBusy = SET;
 
+	// Disable RX IRQ so it doesn't get serviced until the transmit is finished
   HAL_NVIC_DisableIRQ(DMA1_Channel6_IRQn);
 
 #ifdef TXUART_BIT_Disable_RX_IRQ
 	HAL_GPIO_WritePin(DEBUG_BIT1_GPIO_Port, DEBUG_BIT1_Pin, GPIO_PIN_SET);
 #endif
 
-	HALstatus=HAL_UART_Transmit_DMA(&huart2, msg, length);
-//	osDelay(5);  // For test purposes only
+	while ((HALstatus=HAL_UART_Transmit_DMA(&huart2, msg, length)) == HAL_BUSY)
+	{
+		osDelay(1);
+	}
 
 #ifdef TXUART_BIT_Disable_RX_IRQ
 	HAL_GPIO_WritePin(DEBUG_BIT1_GPIO_Port, DEBUG_BIT1_Pin, GPIO_PIN_RESET);
 #endif
 
 	HAL_NVIC_EnableIRQ(DMA1_Channel6_IRQn);
-
-
-
-#ifdef	TX_UART_BIT2
-	HAL_GPIO_WritePin(DEBUG_BIT0_GPIO_Port, DEBUG_BIT0_Pin, GPIO_PIN_SET);
-#endif
-
-	//	while ((HALstatus=HAL_UART_Transmit_DMA(&huart2, msg, length)) == HAL_BUSY)
-	while (HALstatus == HAL_BUSY)
-	{
-		osDelay(1);
-		HALstatus=HAL_UART_Transmit_DMA(&huart2, msg, length);
-
-#ifdef TXUART_BIT_TOGGLE
-		if (level_tx)
-		{
-			HAL_GPIO_WritePin(DEBUG_BIT1_GPIO_Port, DEBUG_BIT1_Pin, GPIO_PIN_RESET);
-			level_tx = 0;
-		}
-		else
-		{
-			HAL_GPIO_WritePin(DEBUG_BIT1_GPIO_Port, DEBUG_BIT1_Pin, GPIO_PIN_SET);
-			level_tx = 1;
-		}
-
-#endif
-	}
-
-#ifdef	TX_UART_BIT2
-	HAL_GPIO_WritePin(DEBUG_BIT0_GPIO_Port, DEBUG_BIT0_Pin, GPIO_PIN_RESET);
-#endif
-
-
-
-//	Error_Handler();
-
-//	HALstatus=HAL_UART_Transmit_DMA(&huart2, msg, length);
 
 	if (HALstatus != HAL_OK)
 	{
@@ -1683,7 +1842,6 @@ void BIN_MSG(uint8_t *msg, uint16_t length)
 #endif
 
 }
-
 
 
 //#define Motor_BIT
@@ -1916,7 +2074,7 @@ void StartDefaultTask(void const * argument)
 	HAL_TIM_PWM_Start(&htim1, TIM_CHANNEL_2);
 	HAL_TIM_PWM_Start(&htim1, TIM_CHANNEL_3);
 
-#define JAKE1
+#define JAKE1 // This is what was used for final
 //#define JAKE2
 
 //#define PID_CONSERVATIVE
@@ -2080,13 +2238,14 @@ void Error_Handler(void)
   /* USER CODE BEGIN Error_Handler_Debug */
   /* User can add his own implementation to report the HAL error return state */
 
+#ifdef error_stuff
 uint8_t bit_level = 1;
 
-  osThreadTerminate(ReceiveTaskHandle);
-  //osThreadTerminate(PrintTaskHandle); // Needs to stay enabled for this to work.  Why???
- osThreadTerminate(DriveTaskHandle);
-  osThreadTerminate(ReadSensorsTaskHandle);
-  osThreadTerminate(defaultTaskHandle);
+	osThreadTerminate(ReceiveTaskHandle);
+	//osThreadTerminate(PrintTaskHandle); // Needs to stay enabled for this to work.  Why???
+	osThreadTerminate(DriveTaskHandle);
+	osThreadTerminate(ReadSensorsTaskHandle);
+	osThreadTerminate(defaultTaskHandle);
 
   HAL_NVIC_DisableIRQ(DMA1_Channel6_IRQn);
   HAL_NVIC_DisableIRQ(DMA1_Channel7_IRQn);
@@ -2094,32 +2253,31 @@ uint8_t bit_level = 1;
 
 	HAL_GPIO_WritePin(DEBUG_BIT0_GPIO_Port, DEBUG_BIT0_Pin, GPIO_PIN_SET);
 	HAL_GPIO_WritePin(DEBUG_BIT1_GPIO_Port, DEBUG_BIT1_Pin, GPIO_PIN_SET);
-
-
-#define nonoo
-#ifdef nonoo
-	while(1) {
-  		osDelay(1);
-
-  		if (bit_level)
-  		{
-  			HAL_GPIO_WritePin(DEBUG_BIT1_GPIO_Port, DEBUG_BIT1_Pin, GPIO_PIN_RESET);
-  			HAL_GPIO_WritePin(DEBUG_BIT0_GPIO_Port, DEBUG_BIT0_Pin, GPIO_PIN_RESET);
-  			bit_level = 0;
-  		}
-  		else
-  		{
-  			HAL_GPIO_WritePin(DEBUG_BIT1_GPIO_Port, DEBUG_BIT1_Pin, GPIO_PIN_SET);
-  			HAL_GPIO_WritePin(DEBUG_BIT0_GPIO_Port, DEBUG_BIT0_Pin, GPIO_PIN_SET);
-  			bit_level = 1;
-  		}
-
-
-//  	HAL_GPIO_WritePin(DEBUG_BIT0_GPIO_Port, DEBUG_BIT0_Pin, GPIO_PIN_SET);
-//	  LOG_MSG("error\r\n");
-//	  NVIC_SystemReset();  // This is failsafe in case system errors out
-  }
 #endif
+
+#ifdef TOGGLE_ERROR
+	while(1)
+	{
+		osDelay(1);
+
+		if (bit_level)
+		{
+			HAL_GPIO_WritePin(DEBUG_BIT1_GPIO_Port, DEBUG_BIT1_Pin, GPIO_PIN_RESET);
+			HAL_GPIO_WritePin(DEBUG_BIT0_GPIO_Port, DEBUG_BIT0_Pin, GPIO_PIN_RESET);
+			bit_level = 0;
+		}
+		else
+		{
+			HAL_GPIO_WritePin(DEBUG_BIT1_GPIO_Port, DEBUG_BIT1_Pin, GPIO_PIN_SET);
+			HAL_GPIO_WritePin(DEBUG_BIT0_GPIO_Port, DEBUG_BIT0_Pin, GPIO_PIN_SET);
+			bit_level = 1;
+		}
+	}
+#endif
+
+//	HAL_GPIO_WritePin(DEBUG_BIT0_GPIO_Port, DEBUG_BIT0_Pin, GPIO_PIN_SET);
+//	LOG_MSG("error\r\n");
+	NVIC_SystemReset();  // This is failsafe in case system errors out
 
   /* USER CODE END Error_Handler_Debug */
 }

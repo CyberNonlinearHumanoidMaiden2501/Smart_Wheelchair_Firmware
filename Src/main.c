@@ -46,12 +46,10 @@ typedef enum {
 } datastate;
 
 typedef enum {
-	BackwardAction,
-	ForwardAction,
-	LeftAction,
-	RightAction,
-	StopAction,
-	FeedBackAction
+	DirectControl,
+	FeedbackControl,
+	Forward,
+	Backward
 } DriveEnum;
 
 typedef enum {
@@ -94,10 +92,8 @@ struct Motor {
 	uint8_t EncIntStatus;
 	datastate VelState; // Velocity stale when new encoder value entered
 	uint32_t currCounter;
-//	uint32_t currTime;
 	uint32_t prevCounter;
 	int32_t CountDiff;
-//	uint32_t prevTime;
 	int32_t currVel;
 	datastate UState; // U control output stale when new encoder/velocity entered
 	float prevError;
@@ -716,17 +712,14 @@ static void MX_GPIO_Init(void)
 /* USER CODE BEGIN 4 */
 
 // These will be functions I use
-void ReceiveTask(const void * unused)
-{
+void ReceiveTask(const void * unused){
 	osEvent os_event;
 	uint8_t RxBuffer[RXBUFFERSIZE];
 	HAL_StatusTypeDef HALstatus;
-	//  char msg2[10];
+//	char msg2[10];
 
-
-	for(;;)
-	{
- //   osDelay(1);  // removed this and no more receive dma errors.  now getting tx errors i think
+	for(;;){
+//		osDelay(1);  // removed this and no more receive dma errors.  now getting tx errors i think
 #ifdef RXUART_BIT
 		HAL_GPIO_WritePin(DEBUG_BIT0_GPIO_Port, DEBUG_BIT0_Pin, GPIO_PIN_RESET);
 #endif
@@ -735,9 +728,8 @@ void ReceiveTask(const void * unused)
 		HAL_GPIO_WritePin(DEBUG_BIT1_GPIO_Port, DEBUG_BIT1_Pin, GPIO_PIN_RESET);
 #endif
 
-    //  	RX_UartReady = RESET; // don't think I need this now we have mailboxes
-		if (!RX_DMA_Started)
-		{
+//		RX_UartReady = RESET; // don't think I need this now we have mailboxes
+		if (!RX_DMA_Started){
 			RX_DMA_Started = 1;
 			HALstatus=HAL_UART_Receive_DMA(&huart2, (uint8_t *)RxBuffer, RXBUFFERSIZE);
 		}
@@ -747,10 +739,8 @@ void ReceiveTask(const void * unused)
 //		LOG_MSG(msg2);
 //		LOG_MSG("\r\n");
 
-  	switch (HALstatus)
-  	{
-  	case HAL_BUSY:
-  		// error here at receive dma.. ?? HAL_BUSY but then it gets unbusy
+		switch (HALstatus){
+  		case HAL_BUSY: // error here at receive dma.. ?? HAL_BUSY but then it gets unbusy
 #ifdef RXUART_BIT2
 			osDelay(2);
 			HAL_GPIO_WritePin(DEBUG_BIT1_GPIO_Port, DEBUG_BIT1_Pin, GPIO_PIN_SET);
@@ -759,9 +749,9 @@ void ReceiveTask(const void * unused)
 			osDelay(2);
 			HAL_GPIO_WritePin(DEBUG_BIT1_GPIO_Port, DEBUG_BIT1_Pin, GPIO_PIN_SET);
 #endif
+			break;
 
-  		break;
-  	case HAL_OK:
+  		case HAL_OK:
 #ifdef RXUART_BIT2
 			osDelay(1);
 			HAL_GPIO_WritePin(DEBUG_BIT1_GPIO_Port, DEBUG_BIT1_Pin, GPIO_PIN_SET);
@@ -773,9 +763,8 @@ void ReceiveTask(const void * unused)
 			HAL_GPIO_WritePin(DEBUG_BIT1_GPIO_Port, DEBUG_BIT1_Pin, GPIO_PIN_RESET);
 #endif
 
-
-  		//os_event = osMessageGet(ReceiveMsgBox, osWaitForever); // wait for message
-  		os_event = osMessageGet(ReceiveMsgBox, 500); // wait 500ms for message
+//  		os_event = osMessageGet(ReceiveMsgBox, osWaitForever); // wait for message
+			os_event = osMessageGet(ReceiveMsgBox, 500); // wait 500ms for message
 
 #ifdef RXUART_BIT2
 			osDelay(2);
@@ -784,128 +773,49 @@ void ReceiveTask(const void * unused)
 			HAL_GPIO_WritePin(DEBUG_BIT1_GPIO_Port, DEBUG_BIT1_Pin, GPIO_PIN_RESET);
 #endif
 
-			if (os_event.status == osEventTimeout)
-			{
+			if (os_event.status == osEventTimeout){
 				leftTarget = 0;
 				rightTarget = 0;
 			}
 
-  		if (os_event.status == osEventMessage) // receive buffer got something
-  		{
-  			RX_DMA_Started = 0;
-            // TODO(Jake):
-            // * add case statement for RampPilotTask
-            // * ensure kill flag (0x2) is cleared before setting arm flag (0x1)
-
-#define IGNORE_SWITCH
-#ifdef IGNORE_SWITCH
-  			switch(*RxBuffer)
-  			{
-  			case 'a': // left
-            case 0x01:  // jk
-  				osMessagePut(DriveMsgBox, LeftAction, 0);
-  				LeftMotor.currPWM = RxBuffer[1];
-  				RightMotor.currPWM = RxBuffer[2];
-//  				osMessagePut(PrintMsgBox, LeftPrint, 0);
-  				break;
-  			case 'd': // right
-            case 0x02:  // jk
-  				osMessagePut(DriveMsgBox, RightAction, 0);
-  				LeftMotor.currPWM = RxBuffer[1];
-  				RightMotor.currPWM = RxBuffer[2];
-//  				osMessagePut(PrintMsgBox, RightPrint, 0);
-  				break;
-  			case 'w': // Forward
-            case 0x03:  // jk
-  				LeftMotor.currPWM = RxBuffer[1];
-  				RightMotor.currPWM = RxBuffer[2];
-  				osMessagePut(DriveMsgBox, ForwardAction, 0);
-//  				osMessagePut(PrintMsgBox, ForwardPrint, 0);
-  				break;
-  			case 's': // Backwards
-            case 0x00:  // jk
-  				LeftMotor.currPWM = RxBuffer[1];
-  				RightMotor.currPWM = RxBuffer[2];
-  				osMessagePut(DriveMsgBox, BackwardAction, 0);
-//  		  	osMessagePut(PrintMsgBox, BackwardPrint, 0);
-  		  	break;
-            case 'z':   // auto run
-                // Set arm flag and clear kill flag for RampPilotTask
-                // setting THREAD_CLEAR may do nothing #debug
-                osSignalSet(RampPilotTaskHandle, THREAD_CLEAR);
-                osSignalSet(RampPilotTaskHandle, THREAD_ARM);
-            break;
-            case 'y': // auto run
-            	sinCtl[0] = RxBuffer[1];
-            	sinCtl[1] = RxBuffer[2];
-            	sinCtl[2] = RxBuffer[3];
-            	sinCtl[3] = RxBuffer[4];
-                break;
-            case 'c': //controller control|direction|leftvelocity (cm/s) | rightvelocity (cm/s) . . .
-            	leftTarget = (RxBuffer[1] & 2) ? RxBuffer[2] : -RxBuffer[2];
-            	rightTarget = (RxBuffer[1] & 1) ? RxBuffer[3] : -RxBuffer[3];
-      			if ((leftTarget == 0) && (rightTarget == 0))
-      				integration_clear = 1;
-      			else
-      				//integration_clear = 0;
-      				integration_clear = 1;
-
-//				osMessagePut(PrintMsgBox, PrintRxBuff, 0);
-				break;
-            case 'e': //enable IMU
-            	imu_correction_enabled = 1;
-            	RefHeading = FormatAngle(eulerData.h);
-				break;
-            case 'f': //disable IMU
-            	imu_correction_enabled = 0;
-				break;
-
-  			/*case 'q': // stop
-  	            //osSignalSet(RampPilotTaskHandle, THREAD_CLEAR);
-  	            osSignalSet(RampPilotTaskHandle, THREAD_KILL);
-  	            //osSignalSet(SinPilotTaskHandle, THREAD_CLEAR);
-  	            osSignalSet(SinPilotTaskHandle, THREAD_KILL);
-            	break;
-  			case 'q': // stop
-  				osMessagePut(DriveMsgBox, StopAction, 0);
-//  				osMessagePut(PrintMsgBox, StopPrint, 0);
-  				break;  */
-  			case 'r': // print stats
-  				osMessagePut(PrintMsgBox, PWMstats, 0);
-  				break;
-  			case ' ': // reboot
-				NVIC_SystemReset();  // This is failsafe.
-				break;
-  			case 't':
-				osMessagePut(PrintMsgBox, TestPrint, 0);
-				break;
-  			default:
-//  				BIN_MSG(RxBuffer,RXBUFFERSIZE);
-//  			  	HALstatus=HAL_UART_Receive_DMA(&huart2, (uint8_t *)RxBuffer, RXBUFFERSIZE);
-
-  				break;
-  			} // end switch
-#else
-				switch(*RxBuffer)
-				{
-					case 'c': //controller control|direction|leftvelocity (cm/s) | rightvelocity (cm/s) . . .
-						leftTarget = (RxBuffer[1] & 2) ? RxBuffer[2] : -RxBuffer[2];
-						rightTarget = (RxBuffer[1] & 1) ? RxBuffer[3] : -RxBuffer[3];
-						if ((leftTarget == 0) && (rightTarget == 0))
-							integration_clear = 1;
-						else
-							integration_clear = 1;
-						break;
-					default:
-						break;
+			if (os_event.status == osEventMessage){ // receive buffer got something
+				RX_DMA_Started = 0;
+				// TODO(Jake):
+				// * add case statement for RampPilotTask
+				// * ensure kill flag (0x2) is cleared before setting arm flag (0x1)
+				switch(RxBuffer[0]){
+				case 'd': // direct control mode
+					if (RxBuffer[1]) LeftMotor.Dir = Forward;
+					else LeftMotor.Dir = Backward;
+					if (RxBuffer[2]) RightMotor.Dir = Forward;
+					else RightMotor.Dir = Backward;
+					LeftMotor.currPWM = RxBuffer[3];
+					RightMotor.currPWM = RxBuffer[4];
+					osMessagePut(DriveMsgBox, DirectControl, 0);
+					break;
+				case 'c': // feedback control mode
+					if (RxBuffer[1]) leftTarget = RxBuffer[3];
+					else leftTarget = -RxBuffer[3];
+					if (RxBuffer[2]) rightTarget = RxBuffer[4];
+					else rightTarget = -RxBuffer[4];
+					osMessagePut(DriveMsgBox, FeedbackControl, 0);
+					break;
+				case 'r': //print stats
+					osMessagePut(PrintMsgBox, SendPacket, 0);
+					break;
+				case 't': //test print
+					osMessagePut(PrintMsgBox, TestPrint, 0);
+					break;
+				default:
+					NVIC_SystemReset();
+					break;
 				}
-#endif
-
- 		} //end if
-  		break;
-  	default: // remaining errors:
+			} //end if
+			break;
+  		default: // remaining errors:
 //  		HAL_GPIO_WritePin(DEBUG_BIT0_GPIO_Port, DEBUG_BIT0_Pin, GPIO_PIN_SET);
-  		Error_Handler();
+  			Error_Handler();
+
 #ifdef RXUART_BIT2
 			osDelay(4);
 			HAL_GPIO_WritePin(DEBUG_BIT1_GPIO_Port, DEBUG_BIT1_Pin, GPIO_PIN_SET);
@@ -915,10 +825,8 @@ void ReceiveTask(const void * unused)
 			HAL_GPIO_WritePin(DEBUG_BIT1_GPIO_Port, DEBUG_BIT1_Pin, GPIO_PIN_SET);
 #endif
 
-  		break;
-  	} // end switch for HALstatus
-
-
+			break;
+		} // end switch for HALstatus
 	} // end for
 } //end Task
 
@@ -977,12 +885,12 @@ void PrintTask(const void * unused)
 				break;
 	 		case PWMstats: // print
 	 			strncpy(message,"\r\nLeft: ",10);
-	 			if (LeftMotor.Dir == BackwardAction)
+	 			if (LeftMotor.Dir == Backward)
 	 				strncat(message,"-",5);
 	 			itoa(LeftMotor.currPWM,msg2,10);
 	 			strncat(message,msg2,10);
 	 			strncat(message,"  Right: ",10);
-	 			if (RightMotor.Dir == BackwardAction)
+	 			if (RightMotor.Dir == Backward)
 	 				strncat(message,"-",5);
 	 			itoa(RightMotor.currPWM,msg2,10);
 	 			strncat(message,msg2,10);
@@ -1024,12 +932,12 @@ void PrintTask(const void * unused)
 
 	 				strcat(message, "\tRPWM: ");
 	 				itoa(RightMotor.currPWM, msg2, 10);
-					if(LeftMotor.Dir == BackwardAction)
+					if(LeftMotor.Dir == Backward)
 		 				strcat(message, "-");
 	 				strcat(message, msg2);
 	 				strcat(message, "\tLPWM: ");
 	 				itoa(LeftMotor.currPWM, msg2, 10);
-					if(RightMotor.Dir == BackwardAction)
+					if(RightMotor.Dir == Backward)
 		 				strcat(message, "-");
 	 				strcat(message, msg2);
 	 				strcat(message, "\n\r");
@@ -1136,18 +1044,15 @@ void DriveTask(const void * unused)
 	uint8_t FirstTime = 1;
 	uint8_t i;
 
-
-
-
 	//Setup
-  LeftMotor.Location = LeftSide;
-  RightMotor.Location = RightSide;
+	LeftMotor.Location = LeftSide;
+	RightMotor.Location = RightSide;
 
 	CurrWakeTime = osKernelSysTick();
 	PrevWakeTime = osKernelSysTick();
 
-  for(;;)
-   {
+	for(;;)
+	{
 		os_event = osMessageGet(DriveMsgBox, osWaitForever); // wait for message
 		if (os_event.status == osEventMessage)
 		{
@@ -1157,236 +1062,24 @@ void DriveTask(const void * unused)
 
 			CurrWakeTime = osKernelSysTick();
 
-			switch(drive_event) //JMS
-			{
-			case ForwardAction:
-				LeftMotor.Dir = ForwardAction;
-				RightMotor.Dir = ForwardAction;
-			//	accelerate(&LeftMotor, 0);
-			//	accelerate(&RightMotor, 0);
+			switch(drive_event){ //JMS
+			case DirectControl:
+				SetMotor(&RightMotor);
+				SetMotor(&LeftMotor);
 				break;
-			case BackwardAction:
-				LeftMotor.Dir = BackwardAction;
-				RightMotor.Dir = BackwardAction;
-    	//	decelerate(&LeftMotor, 0);
-    	//	decelerate(&RightMotor, 0);
+			case FeedbackControl:
+				//feedback control code here
 				break;
-			case LeftAction:
-				LeftMotor.Dir = BackwardAction;
-				RightMotor.Dir =  ForwardAction;
-				//accelerate(&RightMotor, ACCELERATION);
-				//decelerate(&LeftMotor, ACCELERATION);
-				break;
-			case RightAction:
-				LeftMotor.Dir = ForwardAction;
-				RightMotor.Dir = BackwardAction;
-    		//accelerate(&LeftMotor, ACCELERATION);
-    		//decelerate(&RightMotor, ACCELERATION);
-				break;
-			case StopAction:
-				LeftMotor.currPWM = 0;
-    			RightMotor.currPWM = 0;
-    			LeftMotor.Dir = ForwardAction;
-    			RightMotor.Dir = ForwardAction;
-				break;
-			case FeedBackAction:
-
-#ifdef CHECK_CALC_TIME
-				 HAL_GPIO_WritePin(GPIOA, DEBUG_BIT0_Pin, GPIO_PIN_SET);
-#endif
-
-				 CalcEncDiff(&LeftMotor);
-				 CalcEncDiff(&RightMotor);
-				 // Changed the time delta from 10ms (.01) to 100ms (.1) for normal operation
-//				 leftCurr = ((LeftMotor.CountDiff*((3.14159*0.24892)/(600*18)))/0.01)*100;
-//				 rightCurr = ((RightMotor.CountDiff*((3.14159*0.24892)/(600*18)))/0.01)*100;
-				 leftCurr = ((LeftMotor.CountDiff*(7.4382e-05))/0.01)*100;
-				 rightCurr = ((RightMotor.CountDiff*(7.4286e-05))/0.01)*100;
-				 // holds PWM for controller
-
-				 leftTemp = CalcOutputFloat(&leftFloatController, leftTarget - leftCurr*.95);
-				rightTemp = CalcOutputFloat(&rightFloatController, rightTarget - rightCurr*.95);
-
-//				leftTemp = CalcOutputFloat(&leftFloatController, leftTarget - leftCurr);
-//				rightTemp = CalcOutputFloat(&rightFloatController, rightTarget - rightCurr);
-
-#define ENABLE_ENCODER_CHECK
-#ifdef ENABLE_ENCODER_CHECK
-				 if (FirstTime)
-				 {
-					 WakeDiff = 0;
-					 FirstTime = 0;
-				 }
-				 else
-				 {
-					 WakeDiff = CurrWakeTime - PrevWakeTime;
-				 }
-
-				 if (abs(leftTarget-leftCurr) > 5)
-				 {
-					 TimeTooFarApartLeft = WakeDiff + TimeTooFarApartLeft;
-				 }
-				 else if ((leftCurr == 0) && (leftTarget !=0))
-				 {
-					 TimeTooFarApartLeft = WakeDiff + TimeTooFarApartLeft;
-				 }
-				 else
-				 {
-					 // These are for cases where the encoder sometimes is good
-					 if (TimeTooFarApartLeft > WakeDiff*10)
-						 TimeTooFarApartLeft = TimeTooFarApartLeft - WakeDiff*10;
-					 else
-						 TimeTooFarApartLeft = 0;
-				 }
-
-				 if ((abs(rightTarget-rightCurr) > 5))
-				 {
-					 TimeTooFarApartRight = WakeDiff + TimeTooFarApartRight;
-				 }
-				 else if ((rightCurr == 0) && (rightTarget !=0))
-				 {
-					 TimeTooFarApartRight = WakeDiff + TimeTooFarApartRight;
-				 }
-				 else
-				 {
-					 // These are for cases where the encoder sometimes is good
-					 if (TimeTooFarApartRight > WakeDiff*10)
-						 TimeTooFarApartRight = TimeTooFarApartRight - WakeDiff*10;
-					 else
-						 TimeTooFarApartRight = 0;
-				 }
-
-
-				 // don't go beyond a max value
-				 if (TimeTooFarApartLeft > 1500)
-					 TimeTooFarApartLeft = 1500;
-				 if (TimeTooFarApartRight > 1500)
-					 TimeTooFarApartRight = 1500;
-
-				 // values can be opposite for 2s max, then start adding again
-				 if ( abs(leftTarget-leftCurr) > abs(leftTarget) )
-				 { // target dir and current dir different
-					 TargetNcurrOppLeft = WakeDiff + TargetNcurrOppLeft;
-					 TargetNcurrOppLeftState = 1;
-				 }
-				 else
-				 { // target dir and current dir same
-					 TargetNcurrOppLeft = 0;
-					 TargetNcurrOppLeftState = 0;
-				 }
-
-				 // values can be opposite for 2s max, then start adding again
-				 if ( abs(rightTarget-rightCurr) > abs(rightTarget) )
-				 { // target dir and current dir different
-					 TargetNcurrOppRight = WakeDiff + TargetNcurrOppRight;
-					 TargetNcurrOppRightState = 1;
-				 }
-				 else
-				 { // target dir and current dir same
-					 TargetNcurrOppRight = 0;
-					 TargetNcurrOppRightState = 0;
-				 }
-
-				 // set TimeTooFarApart to zero if within the 2s when
-				 if ( TargetNcurrOppLeftState && (TargetNcurrOppLeft < 2000))
-					 TimeTooFarApartLeft = 0;
-				 if ( TargetNcurrOppRightState && (TargetNcurrOppRight < 2000))
-					 TimeTooFarApartRight = 0;
-
-				 if (TimeTooFarApartLeft > TimeTooFarApartRight)
-				 	dummy_variable = TimeTooFarApartLeft;
-				 else
-				 	dummy_variable = TimeTooFarApartRight;
-
-				 	//dummy_variable = round(rightTarget-rightCurr);
-
-				 if ( (TimeTooFarApartLeft > 500) || (TimeTooFarApartRight > 500) )
-				 { // so this won't clear until cmd vel goes to zero
-					 leftTemp = 0;
-					 rightTemp = 0;
-					 for (i=0; i < 7; i++) {
-						 leftFloatController.inputMem[i] = 0;
-						 leftFloatController.outputMem[i] = 0;
-						 rightFloatController.inputMem[i] = 0;
-						 rightFloatController.outputMem[i] = 0;
-					 }
-				 }
-				 else
-				 {
-						leftTemp = CalcOutputFloat(&leftFloatController, leftTarget - leftCurr*.95);
-						rightTemp = CalcOutputFloat(&rightFloatController, rightTarget - rightCurr*.95);
-				 }
-#endif
-
-
-#define ENABLE_IMU_ADJUST
-#ifdef ENABLE_IMU_ADJUST
-
-  				if (imu_correction_enabled)
-  				{
-  					HeadingError = RefHeading-FormatAngle(eulerData.h);
-					integral = ((HeadingError + prevHeadingError)/2)*.01+prevIntegral;
-
-	//				HeadingAdjust = .3*HeadingError*leftTemp;
-					HeadingAdjust = 10*HeadingError + 5*integral;
-//					if (LeftMotor.Dir == BackwardAction)
-//						HeadingAdjust = -1*HeadingAdjust;
-					if (leftTarget < 0)
-						HeadingAdjust = -1*HeadingAdjust;
-
-//					if fabs(HeadingAdjust) > 100
-
-					leftTemp = leftTemp + HeadingAdjust;
-					prevHeadingError = HeadingError;
-					prevIntegral = integral;
-  				}
-
-  				if (integration_clear)
-  				{
-  					integral = 0;
-					prevHeadingError = 0;
-					prevIntegral = 0;
-  				}
-#endif
-
-				LeftMotor.Dir = (leftTemp >= 0)? ForwardAction: BackwardAction;
-		//		if(abs(leftTemp) > 160) leftTemp = 160; // Put this in control.c.  I think better??
-
-				RightMotor.Dir = (rightTemp >= 0)? ForwardAction: BackwardAction;
-		//		if(abs(rightTemp) > 160) rightTemp = 160; // Put this in control.c.  I think better??
-
-				LeftMotor.currPWM = (uint8_t) abs(leftTemp);
-				RightMotor.currPWM = (uint8_t) abs(rightTemp);
-
-
-#ifdef CHECK_CALC_TIME
-				 HAL_GPIO_WritePin(GPIOA, DEBUG_BIT0_Pin, GPIO_PIN_RESET);
-#endif
-
-				// Temporarily sending ASCII packet diffs - moved here since calculations needed for PWM
-				//osMessagePut(PrintMsgBox, PrintDiffs, 0);
-				osMessagePut(PrintMsgBox, SendPacket, 0);
-
-				break;
-
 			default:
 				break;
-			} // end switch
-//			osMessagePut(PrintMsgBox, PWMstats, 0);
+			} //end switch
 
-			SetMotor(&RightMotor);
-			SetMotor(&LeftMotor);
-
-		PrevWakeTime = CurrWakeTime;
-
+			PrevWakeTime = CurrWakeTime;
 		} //end if
 	} // end for
 } //end DriveTask
 
-// Here we read the encoders and IMU every 10ms
-
-
-void ReadSensorsTask(const void * unused)
+void ReadSensorsTask(const void * unused)// Here we read the encoders and IMU every 10ms
 {
 	uint32_t PrevWakeTime;
 	// Changed to 100ms for normal operation
@@ -1510,169 +1203,11 @@ void ReadSensorsTask(const void * unused)
 //		osMessagePut(PrintMsgBox, PrintDiffs, 0);
 //		osMessagePut(PrintMsgBox, SendPacket, 0);
 
-		osMessagePut(DriveMsgBox, FeedBackAction, 0);
+//		osMessagePut(DriveMsgBox, FeedBackAction, 0);
 
 	}
 }
 
-
-// RampPilotTask: Automatically pilot the chair w/ a sine wave throttle input
-// author: Jake Keller
-//
-// TODO(all): test run on wheelchair
-//
-void RampPilotTask(const void * unused)
-{
-//    osEvent os_event;
- 
-    while(1){
-        osSignalWait(THREAD_ARM, osWaitForever);   // wait for trigger flag
-        // stop motors
-        LeftMotor.currPWM = 0;
-        RightMotor.currPWM = 0;
-        LeftMotor.Dir = ForwardAction;
-        RightMotor.Dir = ForwardAction;
-        SetMotor(&RightMotor);
-        SetMotor(&LeftMotor);
-        // check for a kill signal at the beginning of each step
-        // .currPWM could be incremented directly (instead of using i),
-        // but that risks runaway PWM if other tasks modify it during the loop
-        // .Dir could be a problem as well, but that can be addressed later
-        for(int i = 0;
-        		(osSignalWait(THREAD_KILL, 0).status == osOK) && (i < RAMPMAX);
-                i += RAMPSTEPSIZE){
-            osDelay(RAMPSTEPDELAY);
-            LeftMotor.currPWM = RightMotor.currPWM = i;
-            SetMotor(&RightMotor);
-            SetMotor(&LeftMotor);
-        }
-        for(int i = RAMPMAX;
-        		(osSignalWait(THREAD_KILL, 0).status == osOK) && (i > 0);
-                i -= RAMPSTEPSIZE){
-            osDelay(RAMPSTEPDELAY);
-            LeftMotor.currPWM = RightMotor.currPWM = i;
-            SetMotor(&RightMotor);
-            SetMotor(&LeftMotor);
-        }
-        // stop motors
-        LeftMotor.currPWM = 0;
-        RightMotor.currPWM = 0;
-        SetMotor(&RightMotor);
-        SetMotor(&LeftMotor);
-    }
-
-}
-
-// RampPilotTask: Automatically pilot the chair w/ a sine wave throttle input
-// author: Jonathan Service
-//
-// CURRENTLY UNTESTED!
-// TODO(all): test run on wheelchair
-//
-
-void SinPilotTask(const void * unused)
-{
-	char message[50];
-	char msg2[10];
-	uint8_t delay = 10;
-	int samples;
-
-	//    osEvent os_event;
-	int pwmVal = 0;
-
-	    while(1){
-	        osSignalWait(THREAD_ARM, osWaitForever);   // wait for trigger flag
-	        //delay = 1;//(sinCtl[2] >= 33) ? 1 : 1.0/(sinCtl[2]/31.0);
-	        samples = 10 /(sinCtl[2]*.01) + 1;
-//	        strcpy(message, " Samples: ");
-//			itoa(samples, msg2, 10);
-//			strcat(message, msg2);
-			//strcat(message, "\n\r");
-//			LOG_MSG(message);
-	        // stop motors
-	        //LeftMotor.currPWM = 0;
-	        //RightMotor.currPWM = 0;
-	        //LeftMotor.Dir = ForwardAction;
-	        //RightMotor.Dir = ForwardAction;
-	        //SetMotor(&RightMotor);
-	        //SetMotor(&LeftMotor);
-	        // check for a kill signal at the beginning of each step
-	        // .currPWM could be incremented directly (instead of using i),
-	        // but that risks runaway PWM if other tasks modify it during the loop
-	        // .Dir could be a problem as well, but that can be addressed later
-	        for(int j = 0; j < sinCtl[3]; ++j){
-	        	for(int i = 0;
-					(osSignalWait(THREAD_KILL, 0).status == osOK) && (i < samples);
-					++i){
-					osDelay(delay);
-					pwmVal =  sinCtl[0]*sin(2*3.14592*.01*i*sinCtl[2]/10) + sinCtl[1];
-					if(pwmVal > 0)
-					{
-						LeftMotor.currPWM = RightMotor.currPWM = pwmVal;
-						if(LeftMotor.Dir == BackwardAction)
-						{
-							LeftMotor.Dir = ForwardAction;
-							RightMotor.Dir = ForwardAction;
-						}
-					} else
-					{
-						LeftMotor.currPWM = RightMotor.currPWM = -pwmVal;
-						if(LeftMotor.Dir == ForwardAction)
-						{
-						   LeftMotor.Dir = BackwardAction;
-						   RightMotor.Dir = BackwardAction;
-						}
-					}
-
-					SetMotor(&RightMotor);
-					SetMotor(&LeftMotor);
-//					strcpy(message, " ");
-//					itoa(pwmVal, msg2, 10);
-//					strcat(message, msg2);
-					//strcat(message, "\n\r");
-//					LOG_MSG(message);
-
-				}
-//	        	LOG_MSG("\n\r");
-				/*for(int i = 15;
-					(osSignalWait(THREAD_KILL, 0).status == osOK) && (i > -1);
-					--i){
-					osDelay(delay);
-					pwmVal = -sinCtl[0]*sinVals[i] + sinCtl[1];
-					if(pwmVal > 0)
-					{
-						LeftMotor.currPWM = RightMotor.currPWM = pwmVal;
-						if(LeftMotor.Dir == BackwardAction)
-						{
-							LeftMotor.Dir = ForwardAction;
-							RightMotor.Dir = ForwardAction;
-						}
-					} else
-					{
-						LeftMotor.currPWM = RightMotor.currPWM = -pwmVal;
-						if(LeftMotor.Dir == ForwardAction)
-						{
-						   LeftMotor.Dir = BackwardAction;
-						   RightMotor.Dir = BackwardAction;
-						}
-					}
-					SetMotor(&RightMotor);
-					SetMotor(&LeftMotor);
-					strcpy(message, " PWM: ");
-					itoa(LeftMotor.currPWM, msg2, 10);
-					strcat(message, msg2);
-					//strcat(message, "\n\r");
-					LOG_MSG(message);
-				}
-	        */}
-//	        LOG_MSG("\n\r");
-	        // stop motors
-	        LeftMotor.currPWM = 0;
-	        RightMotor.currPWM = 0;
-	        SetMotor(&RightMotor);
-	        SetMotor(&LeftMotor);
-	    }
-}
 /**
   * @brief  Tx Transfer completed callback
   * @param  UartHandle: UART handle.
@@ -1849,8 +1384,8 @@ void BIN_MSG(uint8_t *msg, uint16_t length)
 //void SetMotor(side WheelSide, uint8_t PWM_value, direction Dir)
 void SetMotor(struct Motor *MotorVals)
 {
-  TIM_OC_InitTypeDef sConfigOC;
-  uint32_t TIM_CHANNEL_NUMBER = 0;
+	TIM_OC_InitTypeDef sConfigOC;
+	uint32_t TIM_CHANNEL_NUMBER = 0;
 
 #ifdef Motor_BIT
 	HAL_GPIO_WritePin(DEBUG_BIT0_GPIO_Port, DEBUG_BIT0_Pin, GPIO_PIN_SET);
@@ -1859,35 +1394,32 @@ void SetMotor(struct Motor *MotorVals)
 	sConfigOC.OCMode = TIM_OCMODE_PWM1;
 	sConfigOC.Pulse = MotorVals->currPWM;
 	sConfigOC.OCPolarity = TIM_OCPOLARITY_HIGH;
-  sConfigOC.OCNPolarity = TIM_OCNPOLARITY_HIGH;
+	sConfigOC.OCNPolarity = TIM_OCNPOLARITY_HIGH;
 	sConfigOC.OCFastMode = TIM_OCFAST_DISABLE;
-  sConfigOC.OCIdleState = TIM_OCIDLESTATE_RESET;
-  sConfigOC.OCNIdleState = TIM_OCNIDLESTATE_RESET;
+	sConfigOC.OCIdleState = TIM_OCIDLESTATE_RESET;
+	sConfigOC.OCNIdleState = TIM_OCNIDLESTATE_RESET;
 
 	if (MotorVals->Location == LeftSide)
 		TIM_CHANNEL_NUMBER = TIM_CHANNEL_2;
 	else   // Right side
 		TIM_CHANNEL_NUMBER = TIM_CHANNEL_3;
 
-	if (HAL_TIM_PWM_ConfigChannel(&htim1, &sConfigOC, TIM_CHANNEL_NUMBER) != HAL_OK)
-	{
+	if (HAL_TIM_PWM_ConfigChannel(&htim1, &sConfigOC, TIM_CHANNEL_NUMBER) != HAL_OK){
 	  Error_Handler();
 	}
 
 	HAL_TIM_PWM_Start(&htim1, TIM_CHANNEL_NUMBER);
 
-	if (MotorVals->Location == LeftSide)
-	{
+	if (MotorVals->Location == LeftSide){
 		// Forward is 1
-		if (MotorVals->Dir == ForwardAction)
+		if (MotorVals->Dir == Forward)
 			HAL_GPIO_WritePin(MOTOR_CTRL_DIR_LEFT_GPIO_Port, MOTOR_CTRL_DIR_LEFT_Pin, GPIO_PIN_SET);
 		else
 			HAL_GPIO_WritePin(MOTOR_CTRL_DIR_LEFT_GPIO_Port, MOTOR_CTRL_DIR_LEFT_Pin, GPIO_PIN_RESET);
 	}
-	else // MotorVals->Location Right
-	{
+	else{// MotorVals->Location Right
 		// Forward is 1
-		if (MotorVals->Dir == ForwardAction)
+		if (MotorVals->Dir == Forward)
 			HAL_GPIO_WritePin(MOTOR_CTRL_DIR_RIGHT_GPIO_Port, MOTOR_CTRL_DIR_RIGHT_Pin, GPIO_PIN_SET);
 		else
 			HAL_GPIO_WritePin(MOTOR_CTRL_DIR_RIGHT_GPIO_Port, MOTOR_CTRL_DIR_RIGHT_Pin, GPIO_PIN_RESET);
@@ -1899,46 +1431,6 @@ void SetMotor(struct Motor *MotorVals)
 
 }
 
-void accelerate(struct Motor *MotorVals, uint8_t steps)
-{
-	if (MotorVals->Dir == ForwardAction)
-	{
-		MotorVals->currPWM = MotorVals->currPWM + steps;
-		if (MotorVals->currPWM > 160)
-			MotorVals->currPWM = 160;
-	}
-	else // backward
-	{
-		if (steps > MotorVals->currPWM)
-		{
-			MotorVals->currPWM = (steps - MotorVals->currPWM);
-			MotorVals->Dir = ForwardAction;
-		}
-		else
-			MotorVals->currPWM = MotorVals->currPWM - steps;
-	}
-}
-
-void decelerate(struct Motor *MotorVals, uint8_t steps)
-{
-	if (MotorVals->Dir == BackwardAction)
-	{
-		MotorVals->currPWM = MotorVals->currPWM + steps;
-		if (MotorVals->currPWM > 160)
-			MotorVals->currPWM = 160;
-	}
-	else // Forward
-	{
-		if (steps > MotorVals->currPWM)
-		{
-			MotorVals->currPWM = (steps - MotorVals->currPWM);
-			MotorVals->Dir = BackwardAction;
-		}
-		else
-			MotorVals->currPWM = MotorVals->currPWM - steps;
-	}
-}
-
 
 
 #define MAX_SPEED 1.78816 // 1.78816 meters per second is 4mph which needs to be checked
@@ -1946,8 +1438,7 @@ void decelerate(struct Motor *MotorVals, uint8_t steps)
 // Simple open loop
 // Velocity to PWM value
 // velocity must be in meters per second
-uint8_t Vel2PWM(float vel_in)
-{
+uint8_t Vel2PWM(float vel_in){
 	float PWM_value;
 
 	PWM_value = vel_in*(COUNTS_PER_PERIOD/MAX_SPEED);
@@ -1955,8 +1446,7 @@ uint8_t Vel2PWM(float vel_in)
 
 }
 
-float FormatAngle(float angle360)
-{
+float FormatAngle(float angle360){
 	float angle180;
 
 	if (angle360 > 180)
