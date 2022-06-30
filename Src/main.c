@@ -122,7 +122,7 @@ uint32_t dummy_variable = 0;
 //#define CHECK_CALC_TIME
 
 
-#define RXBUFFERSIZE 5 //was 1 JMS
+#define RXBUFFERSIZE 6 //was 1 JMS
 #define RAMPSTEPDELAY 50     // number of msec per step of discrete ramp fcn.
 #define RAMPSTEPSIZE 1      // pwm value increase per step of discrete ramp fcn.
 #define RAMPMAX 100
@@ -172,14 +172,12 @@ struct Motor RightMotor;
 
 struct CounterStruct counter_left, counter_right;
 uint8_t sinCtl[4]; //amplitude, offset, frequency, number of periods
-ControllerFloat leftFloatController;
-ControllerFloat rightFloatController;
+Controller leftFloatController;
+Controller rightFloatController;
 float leftTarget;
 float rightTarget;
 float leftCurr;
 float rightCurr;
-float leftTemp;
-float rightTemp;
 
 struct bno055_t myBNO;
 struct bno055_euler_float_t eulerData;
@@ -806,8 +804,10 @@ void ReceiveTask(const void * unused){
 				case 't': //test print
 					osMessagePut(PrintMsgBox, TestPrint, 0);
 					break;
-				default:
+				case ' ':
 					NVIC_SystemReset();
+				default:
+					//NVIC_SystemReset();
 					break;
 				}
 			} //end if
@@ -1028,21 +1028,9 @@ void DriveTask(const void * unused)
 {
 	osEvent os_event;
 	uint32_t drive_event;
-	float HeadingError;
-	float HeadingAdjust;
+
 	uint32_t PrevWakeTime;
 	uint32_t CurrWakeTime;
-	uint32_t WakeDiff;
-
-	uint32_t TimeTooFarApartLeft = 0;
-	uint32_t TargetNcurrOppLeft = 0;
-	uint8_t TargetNcurrOppLeftState = 0;
-	uint32_t TimeTooFarApartRight = 0;
-	uint32_t TargetNcurrOppRight = 0;
-	uint8_t TargetNcurrOppRightState = 0;
-
-	uint8_t FirstTime = 1;
-	uint8_t i;
 
 	//Setup
 	LeftMotor.Location = LeftSide;
@@ -1064,8 +1052,8 @@ void DriveTask(const void * unused)
 
 			switch(drive_event){ //JMS
 			case DirectControl:
-				SetMotor(&RightMotor);
-				SetMotor(&LeftMotor);
+				//SetMotor(&RightMotor);
+				//SetMotor(&LeftMotor);
 				break;
 			case FeedbackControl:
 				//feedback control code here
@@ -1073,7 +1061,9 @@ void DriveTask(const void * unused)
 			default:
 				break;
 			} //end switch
-
+//			osMessagePut(PrintMsgBox, SendPacket, 0);
+			SetMotor(&RightMotor);
+			SetMotor(&LeftMotor);
 			PrevWakeTime = CurrWakeTime;
 		} //end if
 	} // end for
@@ -1201,7 +1191,7 @@ void ReadSensorsTask(const void * unused)// Here we read the encoders and IMU ev
 //		osMessagePut(PrintMsgBox, PrintIMU, 0);
 #endif
 //		osMessagePut(PrintMsgBox, PrintDiffs, 0);
-//		osMessagePut(PrintMsgBox, SendPacket, 0);
+		osMessagePut(PrintMsgBox, SendPacket, 0);
 
 //		osMessagePut(DriveMsgBox, FeedBackAction, 0);
 
@@ -1564,7 +1554,7 @@ void StartDefaultTask(void const * argument)
 	HAL_TIM_PWM_Start(&htim1, TIM_CHANNEL_2);
 	HAL_TIM_PWM_Start(&htim1, TIM_CHANNEL_3);
 
-#define JAKE1 // This is what was used for final
+#define Qingyu // This is what was used for final
 //#define JAKE2
 
 //#define PID_CONSERVATIVE
@@ -1613,6 +1603,10 @@ void StartDefaultTask(void const * argument)
 	float denom[4] = {1, -2.7214, 2.4622, -0.7408};
 	DefineControllerFloat(&leftFloatController, num, denom , 3, 4, 20, 90);
 	DefineControllerFloat(&rightFloatController, num, denom, 3, 4, 20, 90);
+#endif
+
+#ifdef Qingyu
+
 #endif
 
 	/*leftFloatController.num[0] = -.0074; ; // numerator coefficient.  lower index is for further back in time
