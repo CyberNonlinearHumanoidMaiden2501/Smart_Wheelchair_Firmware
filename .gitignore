@@ -4,5 +4,6 @@
 *.su
 *.mk
 Debug/*
+Release/*
 .settings/*
 *.bak

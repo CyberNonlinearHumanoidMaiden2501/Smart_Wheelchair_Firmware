@@ -836,7 +836,7 @@ void PrintTask(const void * unused)
 	uint32_t print_event;
 	char message[50];
 	char msg2[10];
-	uint8_t packet[16];
+	uint8_t packet[50];
 	uint8_t packetnum = 0;
 
   for(;;)
@@ -978,9 +978,14 @@ void PrintTask(const void * unused)
 	 			packet[6] = LeftMotor.currPWM;
 	 			memcpy(packet+7,&RightMotor.CountDiff,4);
 	 			memcpy(packet+11,&LeftMotor.CountDiff,4);
-	 		    memcpy(packet+15,&eulerData.h,4);
+	 		    memcpy(packet+15,&eulerData.r,4);//roll
+	 		    memcpy(packet+19,&eulerData.p,4);//pitch
+	 		    memcpy(packet+23,&eulerData.h,4);//yow
+	 		    memcpy(packet+27,&accelData.x,4);
+	 		    memcpy(packet+31,&accelData.y,4);
+	 		    memcpy(packet+35,&accelData.z,4);
 //	 			BIN_MSG(packet,15);
-	 			BIN_MSG(packet,19);
+	 			BIN_MSG(packet,39);
 				break;
 	 		case LeftCarryInt:
  				LOG_MSG("Left Carry Int\r\n");
@@ -1054,6 +1059,7 @@ void DriveTask(const void * unused)
 			case DirectControl:
 				//SetMotor(&RightMotor);
 				//SetMotor(&LeftMotor);
+
 				break;
 			case FeedbackControl:
 				//feedback control code here
